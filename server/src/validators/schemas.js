@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AI_MODEL_IDS } from '../config/aiModels.js';
 
 const repoName = z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9._-]+$/, 'Nombre de repositorio no válido.');
 const ownerName = z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9-]+$/, 'Propietario no válido.');
@@ -10,6 +11,14 @@ const creationTopics = z.preprocess(
 );
 
 export const repoParamsSchema = z.object({ owner: ownerName, repo: repoName });
+
+export const aiReadmeOptionsSchema = z.object({
+  language: z.enum(['es', 'en']).optional().default('es'),
+  detail: z.enum(['brief', 'standard', 'detailed']).optional().default('standard'),
+  orientation: z.enum(['academic', 'professional', 'open-source', 'technical']).optional().default('professional'),
+  model: z.enum(AI_MODEL_IDS).optional(),
+  fallback: z.boolean().optional().default(true),
+});
 
 export const repoListSchema = z.object({
   search: z.string().trim().max(100).optional().default(''),

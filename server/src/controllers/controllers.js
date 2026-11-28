@@ -20,6 +20,9 @@ import {
   mapRepository,
 } from '../services/githubService.js';
 import { getPublicRepository, getRepositoryResource, searchPublicRepositories } from '../services/publicRepositoryService.js';
+import { getGeminiStatus } from '../config/gemini.js';
+import { generateReadmeAssistance } from '../services/aiReadmeService.js';
+import { getPublicAiModels } from '../services/aiModelService.js';
 import { createRepositoryPreview } from '../services/repositoryCreationService.js';
 import {
   getRepositoryCreation, recoverRepositoryCreation, resumeRepositoryCreation,
@@ -37,6 +40,18 @@ export const health = (req, res) =>
 
 export async function authStatus(req, res) {
   res.json(await getAuthenticatedContext());
+}
+
+export function aiStatus(req, res) {
+  res.json(getGeminiStatus());
+}
+
+export async function aiModels(req, res) {
+  res.json(await getPublicAiModels());
+}
+
+export async function aiReadme(req, res) {
+  res.json(await generateReadmeAssistance(req.params.owner, req.params.repo, req.body));
 }
 
 

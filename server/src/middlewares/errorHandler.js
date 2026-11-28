@@ -16,6 +16,15 @@ const CODE_MESSAGES = {
   INVALID_GITHUB_TEMPLATE: 'El repositorio indicado no es una GitHub Template válida.',
   PREVIEW_EXPIRED: 'La vista previa expiró. Genere una nueva antes de confirmar.',
   PREVIEW_OWNER_CHANGED: 'La cuenta autenticada cambió después de generar la vista previa. Genere una nueva.',
+  AI_NOT_CONFIGURED: 'Gemini no está configurado. Añada GEMINI_API_KEY en el backend para habilitar sugerencias con IA.',
+  AI_AUTH_ERROR: 'Gemini rechazó las credenciales configuradas en el backend.',
+  AI_RATE_LIMIT: 'Gemini alcanzó su límite temporal de solicitudes. Intente más tarde.',
+  AI_TIMEOUT: 'Gemini no respondió dentro del tiempo permitido.',
+  AI_UNAVAILABLE: 'Gemini está temporalmente saturado.',
+  AI_MODEL_NOT_AVAILABLE: 'El modelo seleccionado no está disponible para esta cuenta.',
+  AI_MODEL_NOT_SUPPORTED: 'El modelo no admite generación de contenido.',
+  AI_INVALID_RESPONSE: 'Gemini devolvió una respuesta que no cumple el formato esperado.',
+  AI_PROVIDER_ERROR: 'Gemini no pudo completar la generación.',
 };
 
 function githubStatus(error) {
@@ -35,6 +44,9 @@ export function errorHandler(error, req, res, _next) {
     'REPOSITORY_NOT_FOUND_OR_PRIVATE', 'WRITE_PERMISSION_REQUIRED', 'TOKEN_NOT_CONFIGURED',
     'INVALID_GITHUB_TEMPLATE', 'INVALID_REPOPILOT_TEMPLATE', 'PREVIEW_EXPIRED',
     'NO_CHANGES', 'STALE_PREVIEW', 'PREVIEW_OWNER_CHANGED', 'VALIDATION_ERROR',
+    'AI_NOT_CONFIGURED', 'AI_AUTH_ERROR', 'AI_RATE_LIMIT', 'AI_TIMEOUT',
+    'AI_UNAVAILABLE', 'AI_MODEL_NOT_AVAILABLE', 'AI_MODEL_NOT_SUPPORTED',
+    'AI_INVALID_RESPONSE', 'AI_PROVIDER_ERROR',
   ]);
   let code = error.code || `HTTP_${safeStatus}`;
   if (!error.code && safeStatus === 422 && /already exists|name already exists/i.test(error.response?.data?.message || '')) code = 'REPOSITORY_NAME_TAKEN';
