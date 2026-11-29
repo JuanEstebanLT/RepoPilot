@@ -1,16 +1,50 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../services/api.js';
 import { PageHeader, Loading, ErrorPanel } from '../components/Feedback.jsx';
 import { RepositorySelector } from '../components/RepositorySelector.jsx';
 import { Modal } from '../components/Modal.jsx';
 import { Icon } from '../components/Icons.jsx';
+import { buildReadmePreviewPayload } from '../utils/aiReadme.js';
+import { AiRepositoryReview } from '../components/AiRepositoryReview.jsx';
+
+function AiReadmeAssistant({ provider, state, options, setOptions, draft, setDraft, onGenerate, onCopy, onPrepare, canWrite, busy }) {
+  const statusLabel = !provider.loaded ? 'Comprobando' : !provider.configured ? 'IA no configurada' : state.status === 'analyzing' ? 'Analizando' : state.status === 'completed' ? 'Completado' : state.status === 'error' ? 'Error' : 'Listo';
+  const selectedModel = provider.models?.find(({ id }) => id === options.model);
+  const modelLabel = (modelId) => provider.models?.find(({ id }) => id === modelId)?.label || modelId;
+  return <section className="panel ai-readme-panel">
+    <div className="panel-heading"><div><span className="eyebrow">Asistente IA para README</span><h2>Gemini</h2></div><span className={`badge ${provider.configured ? 'success' : ''}`}>{statusLabel}</span></div>
+    <p className="ai-privacy"><Icon name="alert" size={16}/>RepoPilot enviará a Gemini únicamente metadatos y fragmentos técnicos seleccionados necesarios para generar sugerencias. No se envían tokens ni archivos de entorno.</p>
+    {!provider.configured && provider.loaded && <p className="muted">Gemini no está configurado. Añada <code>GEMINI_API_KEY</code> únicamente en el backend para habilitar esta función. El analizador determinista sigue disponible.</p>}
+    {provider.configured && provider.loaded && !provider.models?.length && <p className="inline-error">No hay modelos compatibles con generación de contenido disponibles para esta cuenta.</p>}
+    <div className="ai-model-controls">
+      <label className="field"><span>Modelo de IA {selectedModel?.recommended && <em className="badge ai-recommended">Recomendado</em>}</span><select value={options.model} onChange={(event) => setOptions({ ...options, model: event.target.value })} disabled={!provider.models?.length}>{provider.models?.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}</select>{selectedModel && <small className="ai-model-description">{selectedModel.description}</small>}</label>
+      <label className="toggle-row ai-fallback"><input type="checkbox" checked={options.fallback} onChange={(event) => setOptions({ ...options, fallback: event.target.checked })}/><span>Fallback automático<small>Usar otro modelo compatible si Gemini responde 503.</small></span></label>
+    </div>
+    <div className="ai-options"><label className="field"><span>Idioma</span><select value={options.language} onChange={(event) => setOptions({ ...options, language: event.target.value })}><option value="es">Español</option><option value="en">Inglés</option></select></label><label className="field"><span>Nivel de detalle</span><select value={options.detail} onChange={(event) => setOptions({ ...options, detail: event.target.value })}><option value="brief">Breve</option><option value="standard">Estándar</option><option value="detailed">Detallado</option></select></label><label className="field"><span>Orientación</span><select value={options.orientation} onChange={(event) => setOptions({ ...options, orientation: event.target.value })}><option value="academic">Académica</option><option value="professional">Profesional</option><option value="open-source">Open Source</option><option value="technical">Documentación técnica</option></select></label></div>
+    {!state.data && <button className="button primary" onClick={onGenerate} disabled={!provider.configured || !options.model || busy || state.status === 'analyzing'}>{state.status === 'analyzing' ? 'Analizando…' : 'Analizar README con IA'}</button>}
+    {state.error && <p className="inline-error">{state.error}</p>}
+    {state.data && <div className="ai-results">
+      <div className="ai-assessment"><span className="eyebrow">Evaluación del README</span><h3>{state.data.qualityAssessment.level}</h3><p>{state.data.qualityAssessment.explanation}</p><p className="muted">{state.data.summary}</p></div>
+      <div><h3>Sugerencias</h3><div className="ai-suggestions">{state.data.suggestions.map((item, index) => <article key={`${item.section}-${index}`}><span className={`ai-priority ${item.priority}`}>{item.priority}</span><h3>{item.section}</h3><p>{item.reason}</p><small><strong>Evidencia:</strong> {item.evidence}</small></article>)}</div></div>
+      <div className="ai-columns"><div><h3>Secciones recomendadas</h3><ul>{state.data.recommendedSections.map((item) => <li key={item.title}><strong>{item.title}</strong><span>{item.reason}</span></li>)}</ul></div><div><h3>Información no determinada</h3>{state.data.missingInformation.length ? <ul>{state.data.missingInformation.map((item) => <li key={item}>{item}</li>)}</ul> : <p className="muted">Gemini no reportó información faltante.</p>}</div></div>
+      <div className="ai-model-result"><span>Modelo utilizado:</span><strong>{modelLabel(state.data.modelUsed)}</strong>{state.data.fallbackUsed && <p><strong>{modelLabel(state.data.modelRequested)}</strong> no estaba disponible temporalmente.<br/>RepoPilot utilizó <strong>{modelLabel(state.data.modelUsed)}</strong>.</p>}</div>
+      <label className="field"><span>README propuesto</span><textarea className="code-editor ai-draft" value={draft} onChange={(event) => setDraft(event.target.value)}/></label>
+      <div className="ai-actions"><button className="button secondary" onClick={onCopy}>Copiar Markdown</button><button className="button secondary" onClick={onGenerate} disabled={busy || state.status === 'analyzing'}>Regenerar</button>{canWrite && <button className="button primary" onClick={onPrepare} disabled={!draft.trim() || busy}>Preparar cambio de README</button>}</div>
+    </div>}
+  </section>;
+}
 
 export function Analyzer({ initialRepo = '' }) {
   const [selected, setSelected] = useState(initialRepo); const [state, setState] = useState({ loading: false, data: null, error: null });
   const [editor, setEditor] = useState(null); const [preview, setPreview] = useState(null); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false);
+  const [aiProvider, setAiProvider] = useState({ loaded: false, configured: false, defaultModel: '', models: [] });
+  const [aiOptions, setAiOptions] = useState({ language: 'es', detail: 'standard', orientation: 'professional', model: '', fallback: true });
+  const [aiState, setAiState] = useState({ status: 'idle', data: null, error: '' });
+  const [aiDraft, setAiDraft] = useState('');
+  useEffect(() => { api.aiModels().then((data) => { setAiProvider({ loaded: true, ...data }); setAiOptions((current) => ({ ...current, model: data.models.some(({ id }) => id === data.defaultModel) ? data.defaultModel : (data.models[0]?.id || '') })); }).catch(() => setAiProvider({ loaded: true, configured: false, defaultModel: '', models: [] })); }, []);
   const normalized = selected.trim().replace(/^https?:\/\/(?:www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, '');
   const parts = normalized.split('/');
-  const analyze = () => { if (parts.length !== 2) return; setState({ loading: true, data: null, error: null }); api.analyze(...parts).then((data) => setState({ loading: false, data, error: null })).catch((error) => setState({ loading: false, data: null, error })); };
+  const analyze = () => { if (parts.length !== 2) return; setAiState({ status: 'idle', data: null, error: '' }); setAiDraft(''); setState({ loading: true, data: null, error: null }); api.analyze(...parts).then((data) => setState({ loading: false, data, error: null })).catch((error) => setState({ loading: false, data: null, error })); };
   const openAction = async (recommendation) => {
     if (!recommendation.action) return;
     if (!state.data?.access?.canWrite) { setMessage('Modo solo lectura: GitHub no informó permisos de escritura para este repositorio.'); return; }
@@ -19,16 +53,31 @@ export function Analyzer({ initialRepo = '' }) {
   };
   const makePreview = async () => { setBusy(true); setMessage(''); try { const payload = { owner: parts[0], repo: parts[1], action: editor.action, ...(editor.isDescription ? { description: editor.content } : { content: editor.content }) }; setPreview(await api.preview(payload)); setEditor(null); } catch (error) { setMessage(error.message); } finally { setBusy(false); } };
   const execute = async () => { setBusy(true); try { const result = await api.execute(preview.previewId); setMessage(`Cambio aplicado y verificado${result.commitSha ? ` · commit ${result.commitSha.slice(0, 7)}` : ''}.`); setPreview(null); analyze(); } catch (error) { setMessage(error.message); } finally { setBusy(false); } };
+  const runAi = async () => {
+    setAiState((current) => ({ ...current, status: 'analyzing', error: '' }));
+    try { const result = await api.aiReadme(...parts, aiOptions); setAiDraft(result.readmeDraft); setAiState({ status: 'completed', data: result, error: '' }); }
+    catch (error) { setAiState((current) => ({ ...current, status: 'error', error: error.message })); }
+  };
+  const copyAiDraft = async () => { try { await navigator.clipboard.writeText(aiDraft); setMessage('README propuesto copiado al portapapeles.'); } catch { setMessage('No fue posible copiar automáticamente. Seleccione el contenido manualmente.'); } };
+  const prepareAiReadme = async () => {
+    if (!data?.access?.canWrite) return;
+    setBusy(true); setMessage('');
+    try { setPreview(await api.preview(buildReadmePreviewPayload(parts[0], parts[1], aiDraft))); }
+    catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  };
   const data = state.data;
   return <>
     <PageHeader eyebrow="Reglas verificables" title="Analizador de repositorios" description="Inspecciona metadatos y archivos reales. Las recomendaciones no son inteligencia artificial ni ejecutan cambios por sí solas."/>
-    <section className="panel analyzer-start"><RepositorySelector value={selected} onChange={(value) => { setSelected(value); setState({ loading: false, data: null, error: null }); }}/><button className="button primary" disabled={!selected || state.loading} onClick={analyze}><Icon name="scan"/>{state.loading ? 'Analizando…' : 'Analizar repositorio'}</button></section>
+    <section className="panel analyzer-start"><RepositorySelector value={selected} onChange={(value) => { setSelected(value); setState({ loading: false, data: null, error: null }); setAiState({ status: 'idle', data: null, error: '' }); setAiDraft(''); }}/><button className="button primary" disabled={!selected || state.loading} onClick={analyze}><Icon name="scan"/>{state.loading ? 'Analizando…' : 'Analizar repositorio'}</button></section>
     {message && <div className="notice"><Icon name="check"/><span>{message}</span></div>}
     {state.loading && <Loading label="Leyendo estructura, metadatos, issues y configuración…"/>}
     {state.error && <ErrorPanel error={state.error} retry={analyze}/>} 
     {data && <div className="analysis-layout">
       <section className="analysis-main"><div className="panel repo-summary"><div><span className={`badge ${data.repository.private ? 'private' : ''}`}>{data.repository.private ? 'Privado' : 'Público'}</span><h2>{data.repository.fullName}</h2><p>{data.repository.description || 'Sin descripción'}</p></div><a className="button secondary" href={data.repository.htmlUrl} target="_blank" rel="noreferrer">Abrir en GitHub<Icon name="external" size={16}/></a></div>
       {data.mode === 'read-only' && <div className="notice readonly"><Icon name="alert"/><div><strong>Modo solo lectura</strong><span>Puede analizar y consultar datos públicos. Las recomendaciones que escriben en GitHub están bloqueadas.</span></div></div>}
+      <AiReadmeAssistant provider={aiProvider} state={aiState} options={aiOptions} setOptions={setAiOptions} draft={aiDraft} setDraft={setAiDraft} onGenerate={runAi} onCopy={copyAiDraft} onPrepare={prepareAiReadme} canWrite={data.access.canWrite} busy={busy}/>
+      <AiRepositoryReview key={data.repository.fullName} provider={aiProvider} owner={parts[0]} repo={parts[1]} accessMode={data.mode}/>
       <div className="analysis-cards">{[
         ['README', data.files.hasReadme], ['.gitignore', data.files.hasGitignore], ['LICENSE', data.files.hasLicense], ['Workflows', data.files.workflows.length > 0],
       ].map(([label, present]) => <div className="check-card" key={label}><span className={present ? 'ok' : 'missing'}><Icon name={present ? 'check' : 'alert'} size={16}/>{present ? 'Detectado' : 'No detectado'}</span><strong>{label}</strong></div>)}</div>
