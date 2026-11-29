@@ -114,6 +114,15 @@ export function CreateRepository({ onAnalyze, onNavigate }) {
     setFavorites(nextFavorites); setFavoriteName('');
   };
   const restart = () => { localStorage.removeItem('repopilot.partialCreation'); setForm(initial); setTopicsInput(''); setStep(1); setPreview(null); setCreation(null); setApprovedInput(null); setBusy(false); setError(''); };
+  const retryFailedCreation = () => {
+    if (creation?.status !== 'failed' || creation.repository) return;
+    if (approvedInput) {
+      setForm(approvedInput);
+      setTopicsInput(approvedInput.topics?.join(', ') || '');
+    }
+    localStorage.removeItem('repopilot.partialCreation');
+    setStep(1); setPreview(null); setCreation(null); setApprovedInput(null); setBusy(false); setError('');
+  };
   const canNext = step !== 1 || validName;
 
   if (step === 7 && creation) {
@@ -121,14 +130,14 @@ export function CreateRepository({ onAnalyze, onNavigate }) {
     const completed = creation.status === 'completed';
     const failed = creation.status === 'failed';
     return <>
-      <PageHeader eyebrow={completed ? 'Repositorio creado' : partial ? 'Configuración incompleta' : 'Creación en progreso'} title={completed ? 'Repositorio creado correctamente' : partial ? 'Creación parcialmente completada' : failed ? 'No se pudo crear el repositorio' : 'Creando repositorio…'} description={completed ? 'GitHub confirmó todas las operaciones solicitadas.' : partial ? 'El repositorio existe. Puede reanudar únicamente las operaciones pendientes.' : failed ? 'GitHub no llegó a confirmar la creación del repositorio.' : 'Cada etapa se actualiza únicamente cuando el backend confirma su resultado.'}/>
+      <PageHeader eyebrow={completed ? 'Repositorio creado' : partial ? 'Configuración incompleta' : failed ? 'Creación fallida' : 'Creación en progreso'} title={completed ? 'Repositorio creado correctamente' : partial ? 'Creación parcialmente completada' : failed ? 'No se pudo crear el repositorio' : 'Creando repositorio…'} description={completed ? 'GitHub confirmó todas las operaciones solicitadas.' : partial ? 'El repositorio existe. Puede reanudar únicamente las operaciones pendientes.' : failed ? 'GitHub no llegó a confirmar la creación del repositorio. Puede revisar los datos e intentarlo de nuevo.' : 'Cada etapa se actualiza únicamente cuando el backend confirma su resultado.'}/>
       <section className="panel result-panel progress-panel">
         {creation.repository && <><h2>{creation.repository.fullName}</h2><a className="muted" href={creation.repository.htmlUrl} target="_blank" rel="noreferrer">{creation.repository.htmlUrl}</a></>}
         <CreationProgress creation={creation}/>
         {creation.error && <p className="inline-error" data-stage={creation.error.stage}>{creation.error.message}</p>}
         {completed && <dl className="summary"><div><dt>Rama principal</dt><dd>{creation.repository.defaultBranch || 'Creada con el primer archivo'}</dd></div><div><dt>Visibilidad</dt><dd>{creation.repository.visibility}</dd></div><div><dt>Archivos creados</dt><dd>{creation.files.join(', ') || 'Ninguno'}</dd></div><div><dt>Topics</dt><dd>{creation.summary.topics.join(', ') || 'Sin topics'}</dd></div><div><dt>Plantilla</dt><dd>{creation.summary.templateLabel}</dd></div><div><dt>Configuración</dt><dd>Etapas completadas y verificadas por GitHub.</dd></div></dl>}
         {error && <p className="inline-error">{error}</p>}
-        <div className="result-actions">{partial && <button className="button primary" onClick={resume} disabled={busy}>{busy ? 'Reanudando…' : 'Reanudar configuración'}</button>}{creation.repository && <a className="button secondary" href={creation.repository.htmlUrl} target="_blank" rel="noreferrer">Abrir repositorio<Icon name="external"/></a>}{completed && <button className="button secondary" onClick={() => onAnalyze(creation.repository.fullName)}>Analizar</button>}<button className="button secondary" onClick={() => onNavigate('repositories')}>Volver a Mis repositorios</button>{completed && <button className="button primary" onClick={restart}>Crear otro</button>}</div>
+        <div className="result-actions">{partial && <button className="button primary" onClick={resume} disabled={busy}>{busy ? 'Reanudando…' : 'Reanudar configuración'}</button>}{failed && !creation.repository && <button className="button primary" onClick={retryFailedCreation} disabled={busy}>Intentar de nuevo</button>}{creation.repository && <a className="button secondary" href={creation.repository.htmlUrl} target="_blank" rel="noreferrer">Abrir repositorio<Icon name="external"/></a>}{completed && <button className="button secondary" onClick={() => onAnalyze(creation.repository.fullName)}>Analizar</button>}<button className="button secondary" onClick={() => onNavigate('repositories')}>Volver a Mis repositorios</button>{completed && <button className="button primary" onClick={restart}>Crear otro</button>}</div>
       </section>
     </>;
   }
