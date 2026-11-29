@@ -24,6 +24,7 @@ const CODE_MESSAGES = {
   AI_MODEL_NOT_AVAILABLE: 'El modelo seleccionado no está disponible para esta cuenta.',
   AI_MODEL_NOT_SUPPORTED: 'El modelo no admite generación de contenido.',
   AI_INVALID_RESPONSE: 'Gemini devolvió una respuesta que no cumple el formato esperado.',
+  AI_INVALID_REQUEST: 'Gemini rechazó la configuración de la solicitud de análisis.',
   AI_PROVIDER_ERROR: 'Gemini no pudo completar la generación.',
 };
 
@@ -46,7 +47,7 @@ export function errorHandler(error, req, res, _next) {
     'NO_CHANGES', 'STALE_PREVIEW', 'PREVIEW_OWNER_CHANGED', 'VALIDATION_ERROR',
     'AI_NOT_CONFIGURED', 'AI_AUTH_ERROR', 'AI_RATE_LIMIT', 'AI_TIMEOUT',
     'AI_UNAVAILABLE', 'AI_MODEL_NOT_AVAILABLE', 'AI_MODEL_NOT_SUPPORTED',
-    'AI_INVALID_RESPONSE', 'AI_PROVIDER_ERROR',
+    'AI_INVALID_RESPONSE', 'AI_INVALID_REQUEST', 'AI_PROVIDER_ERROR',
   ]);
   let code = error.code || `HTTP_${safeStatus}`;
   if (!error.code && safeStatus === 422 && /already exists|name already exists/i.test(error.response?.data?.message || '')) code = 'REPOSITORY_NAME_TAKEN';

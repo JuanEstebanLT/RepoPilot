@@ -22,6 +22,7 @@ import {
 import { getPublicRepository, getRepositoryResource, searchPublicRepositories } from '../services/publicRepositoryService.js';
 import { getGeminiStatus } from '../config/gemini.js';
 import { generateReadmeAssistance } from '../services/aiReadmeService.js';
+import { generateRepositoryReview } from '../services/aiRepositoryReviewService.js';
 import { getPublicAiModels } from '../services/aiModelService.js';
 import { createRepositoryPreview } from '../services/repositoryCreationService.js';
 import {
@@ -52,6 +53,10 @@ export async function aiModels(req, res) {
 
 export async function aiReadme(req, res) {
   res.json(await generateReadmeAssistance(req.params.owner, req.params.repo, req.body));
+}
+
+export async function aiRepositoryReview(req, res) {
+  res.json(await generateRepositoryReview(req.params.owner, req.params.repo, req.body));
 }
 
 

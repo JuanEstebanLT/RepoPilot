@@ -20,6 +20,17 @@ export const aiReadmeOptionsSchema = z.object({
   fallback: z.boolean().optional().default(true),
 });
 
+export const aiRepositoryReviewOptionsSchema = z.object({
+  language: z.enum(['es', 'en']).optional().default('es'),
+  detail: z.enum(['brief', 'standard', 'detailed']).optional().default('standard'),
+  focus: z.enum([
+    'general', 'architecture', 'code-quality', 'security', 'maintainability',
+    'backend', 'frontend', 'devops', 'documentation', 'performance',
+  ]).optional().default('general'),
+  model: z.enum(AI_MODEL_IDS).optional(),
+  fallback: z.boolean().optional().default(true),
+});
+
 export const repoListSchema = z.object({
   search: z.string().trim().max(100).optional().default(''),
   visibility: z.enum(['all', 'public', 'private']).optional().default('all'),

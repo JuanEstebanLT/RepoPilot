@@ -5,6 +5,7 @@ import { RepositorySelector } from '../components/RepositorySelector.jsx';
 import { Modal } from '../components/Modal.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { buildReadmePreviewPayload } from '../utils/aiReadme.js';
+import { AiRepositoryReview } from '../components/AiRepositoryReview.jsx';
 
 function AiReadmeAssistant({ provider, state, options, setOptions, draft, setDraft, onGenerate, onCopy, onPrepare, canWrite, busy }) {
   const statusLabel = !provider.loaded ? 'Comprobando' : !provider.configured ? 'IA no configurada' : state.status === 'analyzing' ? 'Analizando' : state.status === 'completed' ? 'Completado' : state.status === 'error' ? 'Error' : 'Listo';
@@ -76,6 +77,7 @@ export function Analyzer({ initialRepo = '' }) {
       <section className="analysis-main"><div className="panel repo-summary"><div><span className={`badge ${data.repository.private ? 'private' : ''}`}>{data.repository.private ? 'Privado' : 'Público'}</span><h2>{data.repository.fullName}</h2><p>{data.repository.description || 'Sin descripción'}</p></div><a className="button secondary" href={data.repository.htmlUrl} target="_blank" rel="noreferrer">Abrir en GitHub<Icon name="external" size={16}/></a></div>
       {data.mode === 'read-only' && <div className="notice readonly"><Icon name="alert"/><div><strong>Modo solo lectura</strong><span>Puede analizar y consultar datos públicos. Las recomendaciones que escriben en GitHub están bloqueadas.</span></div></div>}
       <AiReadmeAssistant provider={aiProvider} state={aiState} options={aiOptions} setOptions={setAiOptions} draft={aiDraft} setDraft={setAiDraft} onGenerate={runAi} onCopy={copyAiDraft} onPrepare={prepareAiReadme} canWrite={data.access.canWrite} busy={busy}/>
+      <AiRepositoryReview key={data.repository.fullName} provider={aiProvider} owner={parts[0]} repo={parts[1]} accessMode={data.mode}/>
       <div className="analysis-cards">{[
         ['README', data.files.hasReadme], ['.gitignore', data.files.hasGitignore], ['LICENSE', data.files.hasLicense], ['Workflows', data.files.workflows.length > 0],
       ].map(([label, present]) => <div className="check-card" key={label}><span className={present ? 'ok' : 'missing'}><Icon name={present ? 'check' : 'alert'} size={16}/>{present ? 'Detectado' : 'No detectado'}</span><strong>{label}</strong></div>)}</div>
