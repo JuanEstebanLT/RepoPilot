@@ -3,6 +3,7 @@ import { api } from '../services/api.js';
 import { PageHeader } from '../components/Feedback.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { normalizeTopics } from '../utils/topics.js';
+import { userMessage } from '../utils/userMessages.js';
 
 const initial = {
   name: '', owner: '', description: '', visibility: 'private', homepage: '', topics: [],
@@ -52,7 +53,7 @@ function Summary({ summary }) {
 
 function CreationProgress({ creation }) {
   const symbols = { pending: '○', running: '◌', completed: '✓', warning: '⚠', failed: '✕', skipped: '–' };
-  const statusLabels = { pending: 'Pendiente', running: 'En curso', completed: 'Completada', warning: 'Con advertencias', failed: 'Fallida', skipped: 'Omitida' };
+  const statusLabels = { pending: 'Pendiente', running: 'En proceso', completed: 'Completado', warning: 'Completado con observaciones', failed: 'No se pudo completar', skipped: 'No solicitado' };
   const steps = Object.values(creation.steps || {});
   const processed = steps.filter(({ status }) => ['completed', 'warning', 'skipped'].includes(status)).length;
   const percentage = steps.length ? Math.round((processed / steps.length) * 100) : 0;
@@ -60,7 +61,7 @@ function CreationProgress({ creation }) {
   return <><div className="creation-progress-overview"><div><strong>{processed} de {steps.length} etapas procesadas</strong><span>{percentage}% procesado</span></div><div className="progress" role="progressbar" aria-label="Progreso de creación" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percentage}><span style={{ width: `${percentage}%` }}/></div>{current && <p className="creation-current-stage"><span className="spinner" aria-hidden="true"/><span>Etapa actual: <strong>{current.label}</strong></span></p>}</div><div className="creation-progress">
     {steps.map((item) => <div className={`progress-step ${item.status}`} key={item.id}>
       <span className="progress-symbol">{symbols[item.status]}</span>
-      <div><span className="progress-step-heading"><strong>{item.label}</strong><em>{statusLabels[item.status]}</em></span>{item.detail && <small>{item.detail}</small>}{item.error && <small className="progress-error">{item.error.message}</small>}</div>
+      <div><span className="progress-step-heading"><strong>{item.label}</strong><em>{statusLabels[item.status]}</em></span>{item.detail && <small>{item.detail}</small>}{item.error && <small className="progress-error">{userMessage(item.error, 'creation')}</small>}</div>
     </div>)}
   </div></>;
 }
@@ -117,7 +118,7 @@ export function CreateRepository({ onAnalyze, onNavigate }) {
         if (next) { applyCreationState(next); if (next.status === 'running') schedule(); }
         else schedule();
       } catch (pollError) {
-        if (!cancelled) { setError(`No fue posible actualizar el estado automáticamente: ${pollError.message}`); schedule(); }
+        if (!cancelled) { setError(`No pudimos actualizar el estado automáticamente. ${userMessage(pollError, 'creation')}`); schedule(); }
       }
     };
     schedule();
@@ -143,7 +144,7 @@ export function CreateRepository({ onAnalyze, onNavigate }) {
       setApprovedInput(input);
       setPreview(data); setStep(6);
     }
-    catch (err) { setError(err.message); }
+    catch (err) { setError(userMessage(err, 'creation')); }
     finally { setBusy(false); }
   };
   const next = () => { if (step === 5) preparePreview(); else setStep((value) => Math.min(6, value + 1)); };
@@ -151,7 +152,7 @@ export function CreateRepository({ onAnalyze, onNavigate }) {
     if (!preview || busy) return;
     setBusy(true); setError('');
     try { applyCreationState(await api.createRepository(preview.previewId)); setStep(7); }
-    catch (err) { setError(err.message); setBusy(false); }
+    catch (err) { setError(userMessage(err, 'creation')); setBusy(false); }
   };
   const resume = async () => {
     if (!creation?.repository || busy) return;
@@ -164,13 +165,13 @@ export function CreateRepository({ onAnalyze, onNavigate }) {
         next = await api.recoverCreation(approvedInput, creation.repository.id);
       }
       applyCreationState(next);
-    } catch (err) { setError(err.message); setBusy(false); }
+    } catch (err) { setError(userMessage(err, 'creation')); setBusy(false); }
   };
   const refreshCreation = async () => {
     if (!creation?.creationId || refreshing || statusLoading) return;
     setRefreshing(true); setError('');
     try { const next = await requestCreationStatus(creation.creationId); if (next) applyCreationState(next); }
-    catch (refreshError) { setError(`No fue posible actualizar el estado: ${refreshError.message}`); }
+    catch (refreshError) { setError(`No pudimos actualizar el estado. ${userMessage(refreshError, 'creation')}`); }
     finally { setRefreshing(false); }
   };
   const saveFavorite = () => {
@@ -200,12 +201,12 @@ export function CreateRepository({ onAnalyze, onNavigate }) {
     const hasWarnings = warnings.length > 0;
     const completedWithWarnings = completed && hasWarnings;
     return <>
-      <PageHeader eyebrow={completed ? (completedWithWarnings ? 'Repositorio creado con advertencias' : 'Repositorio creado') : partial ? 'Configuración incompleta' : failed ? 'Creación fallida' : 'Creación en progreso'} title={completed ? (completedWithWarnings ? 'Repositorio creado con advertencias' : 'Repositorio creado correctamente') : partial ? 'Repositorio creado, configuración incompleta' : failed ? 'No se pudo crear el repositorio' : 'Creando repositorio…'} description={completed ? (completedWithWarnings ? 'El repositorio fue creado, pero GitHub no aplicó todas las configuraciones solicitadas.' : 'GitHub confirmó todas las operaciones solicitadas.') : partial ? 'El repositorio ya existe en GitHub, pero una o más etapas no pudieron completarse.' : failed ? 'GitHub no llegó a confirmar la creación. Revise los datos antes de intentarlo nuevamente.' : 'RepoPilot consulta el estado real del backend y actualiza cada etapa conforme GitHub la confirma.'}/>
+      <PageHeader eyebrow={completed ? (completedWithWarnings ? 'Creado con observaciones' : 'Repositorio creado') : partial ? 'Requiere atención' : failed ? 'No se pudo completar' : 'Creación en proceso'} title={completed ? (completedWithWarnings ? 'Repositorio creado con observaciones' : 'Repositorio creado correctamente') : partial ? 'Repositorio creado, configuración incompleta' : failed ? 'No se pudo crear el repositorio' : 'Creando repositorio…'} description={completed ? (completedWithWarnings ? 'El repositorio fue creado, pero una o más configuraciones necesitan tu atención.' : 'GitHub confirmó todas las operaciones solicitadas.') : partial ? 'El repositorio ya existe en GitHub, pero una o más etapas no pudieron completarse.' : failed ? 'GitHub no llegó a confirmar la creación. Revisa los datos antes de intentarlo nuevamente.' : 'RepoPilot consulta el estado real y actualiza cada etapa conforme GitHub la confirma.'}/>
       <section className="panel result-panel progress-panel">
         {creation.repository && <div className="creation-repository-heading"><span className="badge success">{visibilityLabels[creation.repository.visibility] || creation.repository.visibility}</span><h2>{creation.repository.fullName}</h2><a className="muted" href={creation.repository.htmlUrl} target="_blank" rel="noreferrer">{creation.repository.htmlUrl}</a></div>}
         <CreationProgress creation={creation}/>
-        {hasWarnings && <section className="creation-warnings" aria-labelledby="creation-warnings-title"><h3 id="creation-warnings-title">Advertencias</h3><p>El repositorio fue creado correctamente, pero GitHub no aplicó una o más configuraciones solicitadas.</p><ul>{warnings.map((warning) => <li key={`${warning.stage}-${warning.field}`}><span className="warning-symbol" aria-hidden="true">⚠</span><span><strong>{warning.label}</strong><small>{warning.message}</small><small>La disponibilidad puede depender de las capacidades de la cuenta o del repositorio.</small></span></li>)}</ul></section>}
-        {creation.error && <div className="creation-stage-error" data-stage={creation.error.stage}><strong>Falló la etapa {creation.steps?.[creation.error.stage]?.label || creation.error.stage}</strong><span>{creation.error.message}</span></div>}
+        {hasWarnings && <section className="creation-warnings" aria-labelledby="creation-warnings-title"><h3 id="creation-warnings-title">Observaciones</h3><p>El repositorio fue creado correctamente, pero GitHub no aplicó una o más configuraciones solicitadas.</p><ul>{warnings.map((warning) => <li key={`${warning.stage}-${warning.field}`}><span className="warning-symbol" aria-hidden="true">⚠</span><span><strong>{warning.label}</strong><small>{warning.message}</small><small>La disponibilidad puede depender de las capacidades de la cuenta o del repositorio.</small></span></li>)}</ul></section>}
+        {creation.error && <div className="creation-stage-error" data-stage={creation.error.stage}><strong>No se pudo completar: {creation.steps?.[creation.error.stage]?.label || creation.error.stage}</strong><span>{userMessage(creation.error, 'creation')}</span></div>}
         {completed && <dl className="summary result-summary"><div><dt>Rama principal</dt><dd>{creation.repository.defaultBranch || 'Creada con el primer archivo'}</dd></div><div><dt>Visibilidad</dt><dd>{visibilityLabels[creation.repository.visibility] || creation.repository.visibility}</dd></div><div><dt>Archivos creados</dt><dd><Chips items={creation.files} empty="Ninguno"/></dd></div><div><dt>Topics</dt><dd><Chips items={creation.summary.topics} empty="Sin topics"/></dd></div><div><dt>Plantilla</dt><dd>{friendlyTemplate(creation.summary)}</dd></div></dl>}
         {error && <p className="inline-error">{error}</p>}
         <div className="result-actions">{partial && <button className="button primary" onClick={resume} disabled={busy}>{busy ? 'Reanudando…' : 'Reanudar configuración'}</button>}{failed && !creation.repository && <button className="button primary" onClick={retryFailedCreation} disabled={busy}>Intentar de nuevo</button>}{creation.repository && <a className={`button ${completed ? 'primary' : 'secondary'}`} href={creation.repository.htmlUrl} target="_blank" rel="noreferrer">Abrir repositorio<Icon name="external"/></a>}{completed && <button className="button secondary" onClick={() => onAnalyze(creation.repository.fullName)}>Analizar repositorio</button>}{creation.status === 'running' && creation.creationId && <button className="button secondary" onClick={refreshCreation} disabled={refreshing || statusLoading}>{refreshing ? 'Actualizando…' : 'Actualizar estado'}</button>}<button className="button secondary" onClick={() => onNavigate('repositories')}>Volver a Mis repositorios</button>{completed && <button className="button secondary" onClick={restart}>Crear otro</button>}</div>
