@@ -29,6 +29,17 @@ const STAGE_MESSAGES = {
   merge: 'El repositorio fue creado, pero algunas estrategias de merge no pudieron configurarse.',
 };
 
+const VERIFIED_SETTING_LABELS = {
+  has_issues: 'Issues',
+  has_projects: 'Projects',
+  has_wiki: 'Wiki',
+  has_discussions: 'Discussions',
+  allow_merge_commit: 'Merge commits',
+  allow_squash_merge: 'Squash merge',
+  allow_rebase_merge: 'Rebase merge',
+  delete_branch_on_merge: 'Eliminar rama después del merge',
+};
+
 function cleanupJobs() {
   const now = Date.now();
   for (const [id, job] of jobs) if (job.expiresAt <= now) jobs.delete(id);
@@ -36,7 +47,7 @@ function cleanupJobs() {
 
 function stepMap() {
   return Object.fromEntries(STAGES.map(([id, label]) => [id, {
-    id, label, status: 'pending', detail: null, error: null,
+    id, label, status: 'pending', detail: null, error: null, warnings: [],
   }]));
 }
 
@@ -48,10 +59,27 @@ function repositoryView(repo) {
   } : null;
 }
 
+function publicWarning(warning) {
+  return {
+    code: warning.code,
+    field: warning.field,
+    label: warning.label,
+    requested: warning.requested,
+    actual: warning.actual,
+    message: warning.message,
+    stage: warning.stage,
+  };
+}
+
 function publicJob(job) {
+  const steps = Object.fromEntries(Object.entries(job.steps).map(([id, step]) => [id, {
+    ...step,
+    warnings: step.warnings.map(publicWarning),
+  }]));
   return {
     creationId: job.id, status: job.status, currentStage: job.currentStage,
-    repository: job.repository, steps: job.steps, error: job.error,
+    repository: job.repository, steps, error: job.error,
+    warnings: job.warnings.map(publicWarning),
     files: [...job.files], summary: job.summary,
     createdAt: job.createdAt, updatedAt: job.updatedAt,
   };
@@ -64,7 +92,7 @@ function newJob(input, repository = null) {
   const job = {
     id, status: 'running', currentStage: repository ? 'settings' : 'repository',
     input: structuredClone(input), repository: repositoryView(repository),
-    steps: stepMap(), files: new Set(), error: null,
+    steps: stepMap(), files: new Set(), error: null, warnings: [],
     summary: summarizeCreation(input), createdAt: now, updatedAt: now,
     expiresAt: Date.now() + JOB_TTL,
   };
@@ -79,7 +107,46 @@ function newJob(input, repository = null) {
 function touch(job) { job.updatedAt = new Date().toISOString(); }
 function mark(job, stage, status, detail = null) {
   job.currentStage = stage;
-  job.steps[stage] = { ...job.steps[stage], status, detail, error: null };
+  job.steps[stage] = {
+    ...job.steps[stage], status, detail, error: null,
+    warnings: status === 'running' ? [] : job.steps[stage].warnings,
+  };
+  touch(job);
+}
+
+function warningMessage(label, requested) {
+  return requested
+    ? `GitHub no habilitó ${label} para este repositorio.`
+    : `GitHub no deshabilitó ${label} para este repositorio.`;
+}
+
+export function compareRequestedRepositorySettings(requested, actual) {
+  return Object.entries(requested)
+    .filter(([field, value]) => Object.hasOwn(VERIFIED_SETTING_LABELS, field) && typeof value === 'boolean')
+    .filter(([field, value]) => actual?.[field] !== value)
+    .map(([field, value]) => ({
+      code: 'SETTING_NOT_APPLIED',
+      field,
+      label: VERIFIED_SETTING_LABELS[field],
+      requested: value,
+      actual: typeof actual?.[field] === 'boolean' ? actual[field] : null,
+      message: warningMessage(VERIFIED_SETTING_LABELS[field], value),
+    }));
+}
+
+function markWarnings(job, stage, warnings) {
+  if (!warnings.length) return;
+  const stagedWarnings = warnings.map((warning) => ({ ...warning, stage }));
+  job.warnings.push(...stagedWarnings);
+  job.steps[stage] = {
+    ...job.steps[stage],
+    status: 'warning',
+    detail: warnings.length === 1
+      ? 'GitHub no aplicó una configuración solicitada.'
+      : `GitHub no aplicó ${warnings.length} configuraciones solicitadas.`,
+    error: null,
+    warnings: stagedWarnings,
+  };
   touch(job);
 }
 
@@ -104,7 +171,9 @@ function fail(job, stage, cause) {
   const error = {
     stage, code, status, message,
   };
-  job.steps[stage] = { ...job.steps[stage], status: 'failed', error, detail: null };
+  job.steps[stage] = {
+    ...job.steps[stage], status: 'failed', error, detail: null, warnings: [],
+  };
   job.status = job.repository ? 'partial' : 'failed';
   job.currentStage = stage; job.error = error; touch(job);
 }
@@ -151,6 +220,19 @@ async function currentRepository(octokit, job) {
   return (await octokit.rest.repos.get({ owner: job.repository.owner, repo: job.repository.name })).data;
 }
 
+async function updateAndVerifySettings(job, octokit, stage, updateValues, requested = updateValues) {
+  const fields = Object.keys(requested);
+  const { data: updateResult } = await octokit.rest.repos.update({
+    owner: job.repository.owner,
+    repo: job.repository.name,
+    ...updateValues,
+  });
+  const hasCompleteState = updateResult
+    && fields.every((field) => Object.hasOwn(updateResult, field));
+  const actual = hasCompleteState ? updateResult : await currentRepository(octokit, job);
+  markWarnings(job, stage, compareRequestedRepositorySettings(requested, actual));
+}
+
 async function stageRepository(job, octokit) {
   if (job.repository) return;
   const created = await createRepository(octokit, job.input);
@@ -170,12 +252,15 @@ async function stageSettings(job, octokit) {
     || current.has_projects !== desired.features.projects
     || current.has_wiki !== desired.features.wiki;
   if (!different) { job.steps.settings.detail = 'La configuración general ya coincidía.'; return; }
-  await octokit.rest.repos.update({
-    owner: job.repository.owner, repo: job.repository.name,
-    description: desired.description || undefined, homepage: desired.homepage || undefined,
+  const requested = {
     has_issues: desired.features.issues, has_projects: desired.features.projects,
     has_wiki: desired.features.wiki,
-  });
+  };
+  await updateAndVerifySettings(job, octokit, 'settings', {
+    description: desired.description || undefined,
+    homepage: desired.homepage || undefined,
+    ...requested,
+  }, requested);
 }
 
 async function stageTopics(job, octokit) {
@@ -268,8 +353,7 @@ async function stageDiscussions(job, octokit) {
   if (current.has_discussions === job.input.features.discussions) {
     job.steps.discussions.detail = 'Discussions ya coincidía.'; return;
   }
-  await octokit.rest.repos.update({
-    owner: job.repository.owner, repo: job.repository.name,
+  await updateAndVerifySettings(job, octokit, 'discussions', {
     has_discussions: job.input.features.discussions,
   });
 }
@@ -282,8 +366,7 @@ async function stageMerge(job, octokit) {
     || current.allow_rebase_merge !== merge.rebase
     || current.delete_branch_on_merge !== merge.deleteBranch;
   if (!different) { job.steps.merge.detail = 'Las opciones merge ya coincidían.'; return; }
-  await octokit.rest.repos.update({
-    owner: job.repository.owner, repo: job.repository.name,
+  await updateAndVerifySettings(job, octokit, 'merge', {
     allow_merge_commit: merge.mergeCommit, allow_squash_merge: merge.squash,
     allow_rebase_merge: merge.rebase, delete_branch_on_merge: merge.deleteBranch,
   });
@@ -300,7 +383,7 @@ async function runJob(job, octokit) {
   job.status = 'running'; job.error = null; touch(job);
   for (const [stage] of STAGES) {
     const step = job.steps[stage];
-    if (['completed', 'skipped'].includes(step.status)) continue;
+    if (['completed', 'skipped', 'warning'].includes(step.status)) continue;
     mark(job, stage, 'running');
     try {
       await HANDLERS[stage](job, octokit);
@@ -317,7 +400,7 @@ async function runJob(job, octokit) {
 function launch(job, octokit) {
   job.status = 'running';
   job.error = null;
-  job.currentStage = STAGES.find(([stage]) => !['completed', 'skipped'].includes(job.steps[stage].status))?.[0] || null;
+  job.currentStage = STAGES.find(([stage]) => !['completed', 'skipped', 'warning'].includes(job.steps[stage].status))?.[0] || null;
   touch(job);
   queueMicrotask(() => runJob(job, octokit).catch((error) => fail(job, job.currentStage || 'repository', error)));
   return publicJob(job);

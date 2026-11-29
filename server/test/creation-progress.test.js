@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { creationDraftSchema } from '../src/validators/schemas.js';
 import { createRepositoryPreview } from '../src/services/repositoryCreationService.js';
 import {
+  compareRequestedRepositorySettings,
   executeRepositoryPreview, getRepositoryCreation, recoverRepositoryCreation,
   resumeRepositoryCreation,
 } from '../src/services/repositoryCreationJobService.js';
@@ -21,7 +22,7 @@ function input(overrides = {}) {
   });
 }
 
-function githubMock({ failStage = null } = {}) {
+function githubMock({ failStage = null, ignoredSettings = [], repositoryOverrides = {} } = {}) {
   const files = new Map();
   let topics = [];
   let createCount = 0;
@@ -37,6 +38,7 @@ function githubMock({ failStage = null } = {}) {
     has_issues: true, has_projects: true, has_wiki: true, has_discussions: false,
     allow_merge_commit: true, allow_squash_merge: true, allow_rebase_merge: true,
     delete_branch_on_merge: false,
+    ...repositoryOverrides,
   };
   let currentFailure = failStage;
   const forbidden = (stage) => {
@@ -54,7 +56,9 @@ function githubMock({ failStage = null } = {}) {
         else if (params.allow_merge_commit !== undefined) forbidden('merge');
         else forbidden('settings');
         updateCount += 1;
-        Object.assign(repo, params);
+        for (const [field, value] of Object.entries(params)) {
+          if (!['owner', 'repo'].includes(field) && !ignoredSettings.includes(field)) repo[field] = value;
+        }
         return { data: repo };
       },
       getAllTopics: async () => ({ data: { names: topics } }),
@@ -96,6 +100,7 @@ test('creación completa informa todas las etapas requeridas', async () => {
   const preview = await previewFor(input(), mock.octokit);
   const result = await executeRepositoryPreview(preview.previewId, mock.octokit);
   assert.equal(result.status, 'completed');
+  assert.deepEqual(result.warnings, []);
   assert.equal(result.steps.repository.status, 'completed');
   assert.equal(result.steps.settings.status, 'completed');
   assert.equal(result.steps.topics.status, 'completed');
@@ -107,6 +112,96 @@ test('creación completa informa todas las etapas requeridas', async () => {
   assert.equal(result.steps.merge.status, 'completed');
   assert.ok(result.files.includes('vite.config.js'));
   assert.ok(result.files.includes('README.md'));
+});
+
+test('configuraciones solicitadas y aplicadas no generan advertencias', () => {
+  const warnings = compareRequestedRepositorySettings({
+    has_issues: true,
+    has_projects: false,
+    has_wiki: true,
+    has_discussions: false,
+    allow_merge_commit: true,
+    allow_squash_merge: true,
+    allow_rebase_merge: true,
+    delete_branch_on_merge: true,
+  }, {
+    has_issues: true,
+    has_projects: false,
+    has_wiki: true,
+    has_discussions: false,
+    allow_merge_commit: true,
+    allow_squash_merge: true,
+    allow_rebase_merge: true,
+    delete_branch_on_merge: true,
+  });
+  assert.deepEqual(warnings, []);
+});
+
+test('Wiki solicitado pero no aplicado genera una advertencia segura', () => {
+  const warnings = compareRequestedRepositorySettings(
+    { has_wiki: true },
+    { has_wiki: false },
+  );
+  assert.deepEqual(warnings, [{
+    code: 'SETTING_NOT_APPLIED',
+    field: 'has_wiki',
+    label: 'Wiki',
+    requested: true,
+    actual: false,
+    message: 'GitHub no habilitó Wiki para este repositorio.',
+  }]);
+});
+
+test('delete branch solicitado y aplicado no genera advertencia', () => {
+  const warnings = compareRequestedRepositorySettings(
+    { delete_branch_on_merge: true },
+    { delete_branch_on_merge: true },
+  );
+  assert.deepEqual(warnings, []);
+});
+
+test('varias discrepancias generan advertencias independientes', () => {
+  const warnings = compareRequestedRepositorySettings(
+    { has_wiki: true, allow_merge_commit: false, delete_branch_on_merge: true },
+    { has_wiki: false, allow_merge_commit: true, delete_branch_on_merge: false },
+  );
+  assert.deepEqual(warnings.map(({ field }) => field), [
+    'has_wiki', 'allow_merge_commit', 'delete_branch_on_merge',
+  ]);
+});
+
+test('campos no solicitados no generan advertencias', () => {
+  const warnings = compareRequestedRepositorySettings(
+    { has_issues: true },
+    { has_issues: true, has_wiki: false, allow_squash_merge: false },
+  );
+  assert.deepEqual(warnings, []);
+});
+
+test('una discrepancia confirmada termina el job con advertencia, no como partial o failed', async () => {
+  const mock = githubMock({
+    ignoredSettings: ['has_wiki'],
+    repositoryOverrides: { has_wiki: false, internal_token: 'sensitive-placeholder-value' },
+  });
+  const value = input({
+    features: { issues: true, projects: false, wiki: true, discussions: true },
+  });
+  const preview = await previewFor(value, mock.octokit);
+  const result = await executeRepositoryPreview(preview.previewId, mock.octokit);
+  const processed = Object.values(result.steps)
+    .filter(({ status }) => ['completed', 'warning', 'skipped'].includes(status));
+
+  assert.equal(result.status, 'completed');
+  assert.equal(result.error, null);
+  assert.equal(result.steps.settings.status, 'warning');
+  assert.equal(result.steps.settings.warnings.length, 1);
+  assert.equal(result.warnings.length, 1);
+  assert.equal(result.warnings[0].field, 'has_wiki');
+  assert.equal(processed.length, Object.keys(result.steps).length);
+  assert.deepEqual(Object.keys(result.warnings[0]).sort(), [
+    'actual', 'code', 'field', 'label', 'message', 'requested', 'stage',
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /sensitive-placeholder-value/);
 });
 
 test('fallo 403 en topics conserva el repositorio y produce estado parcial', async () => {

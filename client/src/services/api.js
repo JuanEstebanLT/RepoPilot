@@ -42,6 +42,7 @@ export const api = {
   createIssue: (owner, repo, payload) => request(`/repositories/${owner}/${repo}/issues`, { method: 'POST', body: JSON.stringify(payload) }),
   analyze: (owner, repo) => request(`/repositories/${owner}/${repo}/analysis`),
   aiReadme: (owner, repo, options) => request(`/repositories/${owner}/${repo}/ai/readme`, { method: 'POST', body: JSON.stringify(options) }),
+  aiRepositoryReview: (owner, repo, options) => request(`/repositories/${owner}/${repo}/ai/review`, { method: 'POST', body: JSON.stringify(options) }),
   templates: (owner, repo) => request(`/repositories/${owner}/${repo}/templates`),
   preview: (payload) => request('/actions/preview', { method: 'POST', body: JSON.stringify(payload) }),
   execute: (previewId) => request('/actions/execute', { method: 'POST', body: JSON.stringify({ previewId, confirmed: true }) }),
