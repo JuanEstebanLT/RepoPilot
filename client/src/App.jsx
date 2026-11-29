@@ -40,7 +40,7 @@ export default function App() {
   };
   const analyze = (repo) => { setAnalysisRepo(repo); navigate('analyzer'); };
   const pages = {
-    dashboard: <Dashboard onNavigate={navigate}/>, repositories: <Repositories onAnalyze={analyze}/>,
+    dashboard: <Dashboard/>, repositories: <Repositories onAnalyze={analyze}/>,
     explore: <Explore onAnalyze={analyze}/>, create: <CreateRepository onAnalyze={analyze} onNavigate={navigate}/>, analyzer: <Analyzer key={analysisRepo} initialRepo={analysisRepo}/>,
     issues: <Issues/>, settings: <Settings/>,
   };
