@@ -1,7 +1,7 @@
 # RepoPilot
 
 ![Versión](https://img.shields.io/badge/versi%C3%B3n-1.1.0--unreleased-2563eb)
-![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22.12%2B-339933?logo=nodedotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111827)
 ![Pruebas](https://img.shields.io/badge/tests-65%20passing-22c55e)
 
@@ -166,7 +166,7 @@ Este diseño es apropiado para uso local con una sola persona. Un despliegue pú
 ## Tecnologías
 
 - React 19 y Vite 7;
-- Node.js 22 o superior y Express 5;
+- Node.js 22.12 o superior y Express 5;
 - JavaScript ESM;
 - Octokit 5 y GitHub REST API;
 - `@google/genai` para la integración opcional con Gemini;
@@ -210,7 +210,7 @@ RepoPilot/
 
 ## Requisitos y configuración
 
-- Node.js 22 o una versión LTS posterior compatible;
+- Node.js 22.12 o una versión LTS posterior compatible;
 - npm;
 - cuenta de GitHub;
 - PAT de acceso específico, con vencimiento y permisos mínimos;

@@ -7,13 +7,10 @@ Este archivo registra cambios relevantes de RepoPilot. La estructura sigue los p
 ### Added
 
 - Asistente opcional para README mediante Gemini y el SDK oficial `@google/genai`.
-- Selector de modelos con descubrimiento dinámico, validación de `generateContent`, caché y modelo recomendado.
+- Selector de modelos con descubrimiento dinámico mediante `ai.models.list()`, validación de `generateContent`, caché y modelo recomendado.
 - Reintentos acotados y fallback automático para respuestas `503 UNAVAILABLE`.
-- Salida IA estructurada con evaluación, evidencia, borrador editable y metadatos del modelo usado.
-- Explorador universal de repositorios públicos, usuarios, organizaciones y recursos asociados.
-- Creación avanzada de repositorios con vista previa, ejecución asincrónica, seguimiento por etapas y estados `running`, `completed`, `partial` y `failed`.
-- Reanudación y recuperación de creaciones parciales sin repetir etapas ya confirmadas.
-- Topics, plantillas RepoPilot, plantilla React + Vite, archivos opcionales, configuración de funciones GitHub y estrategias de merge.
+- Salida IA estructurada y validada con Zod, con evaluación, evidencia, borrador editable y metadatos del modelo usado.
+- Integración segura del borrador generado con el flujo existente de preview, diff, confirmación y escritura mediante Octokit.
 - Workflow de integración continua para pruebas y build en `main` y `develop`.
 
 ### Changed
@@ -25,7 +22,7 @@ Este archivo registra cambios relevantes de RepoPilot. La estructura sigue los p
 
 ### Security
 
-- GitHub PAT y Gemini API key permanecen exclusivamente en el backend.
+- Gemini API key permanece exclusivamente en el backend y nunca forma parte de las respuestas públicas.
 - Catálogo cerrado de modelos y validación Zod para impedir modelos arbitrarios.
 - Filtrado de rutas y patrones sensibles antes de construir contexto para Gemini.
 - Límites estrictos de archivos y caracteres enviados al proveedor IA.
@@ -41,7 +38,16 @@ Este archivo registra cambios relevantes de RepoPilot. La estructura sigue los p
 - Listado, búsqueda, filtros y paginación de repositorios accesibles.
 - Gestión básica de issues.
 - Analizador determinista y flujo seguro de preview, diff y confirmación para escrituras.
+- Explorador universal de repositorios públicos, usuarios y organizaciones mediante `/api/explore/search`, `/api/explore/:owner/:repo` y `/api/explore/:owner/:repo/:resource`.
+- Creación avanzada de repositorios con vista previa, ejecución asincrónica, seguimiento por etapas y estados `running`, `completed`, `partial` y `failed`.
+- Reanudación y recuperación de creaciones parciales sin repetir etapas ya confirmadas.
+- Topics, plantillas RepoPilot, plantilla React + Vite, archivos opcionales, configuración de funciones GitHub y estrategias de merge.
 - Cliente React + Vite y API local Express basada en Octokit.
 
+### Security
+
+- GitHub PAT almacenado exclusivamente en el backend.
+- Escrituras protegidas mediante vista previa, confirmación y comprobación del estado vigente.
+
 [1.1.0]: https://github.com/JuanEstebanLT/RepoPilot/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/JuanEstebanLT/RepoPilot/releases/tag/v1.0.0
+[1.0.0]: https://github.com/JuanEstebanLT/RepoPilot/tree/v1.0.0
