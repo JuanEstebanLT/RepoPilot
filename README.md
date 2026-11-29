@@ -147,9 +147,11 @@ GITHUB_TOKEN=github_pat_SU_TOKEN_REAL
 PORT=3001
 CLIENT_ORIGIN=http://localhost:5173
 NODE_ENV=development
+GEMINI_API_KEY=REEMPLACE_CON_SU_CLAVE_DE_GEMINI
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
-Nunca use `VITE_GITHUB_TOKEN`: cualquier variable `VITE_` queda disponible para el código del navegador.
+Gemini es opcional. Si `GEMINI_API_KEY` queda vacío, RepoPilot conserva todas sus funciones normales y el asistente IA aparece como no configurado. Nunca use `VITE_GITHUB_TOKEN` ni `VITE_GEMINI_API_KEY`: cualquier variable `VITE_` queda disponible para el código del navegador.
 
 ## 9. Ejecución
 
@@ -213,6 +215,27 @@ Las reglas actuales recomiendan:
 - considerar una tarea inicial cuando no hay issues abiertos.
 
 No se realizan análisis de vulnerabilidades ni afirmaciones sobre calidad de código.
+
+### Asistente IA para README
+
+RepoPilot puede complementar el análisis determinista con sugerencias generadas mediante Gemini usando el SDK oficial `@google/genai`. La integración es opcional y se ejecuta exclusivamente en el backend.
+
+Configuración:
+
+```dotenv
+GEMINI_API_KEY=REEMPLACE_CON_SU_CLAVE_DE_GEMINI
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+
+El asistente envía únicamente metadatos verificables, estructura limitada, README y fragmentos acotados de manifiestos técnicos permitidos. Excluye archivos de entorno, claves, certificados, credenciales y rutas identificadas como sensibles. El PAT de GitHub y la clave de Gemini nunca se envían al frontend ni se incluyen en el contexto.
+
+El selector consulta `GET /api/ai/models`, que conserva durante cinco minutos únicamente el catálogo público de modelos disponibles para la cuenta y compatibles con `generateContent`. `GEMINI_MODEL` se usa como selección inicial sólo si aparece en ese resultado; en caso contrario se recomienda `gemini-3.5-flash-lite`. Ante un `503 UNAVAILABLE`, RepoPilot realiza como máximo dos intentos por modelo y, si el fallback está activado, continúa con el siguiente modelo compatible. Errores de autenticación, permisos, validación o cuota no activan fallback.
+
+La respuesta incluye evaluación, sugerencias con evidencia, secciones recomendadas, información que no pudo determinarse y un borrador editable. El prompt prohíbe inventar comandos, dependencias, endpoints, funcionalidades, CI/CD, Docker o tests no detectados. Aun así, las respuestas generadas pueden contener errores y deben revisarse antes de aplicarse.
+
+Gemini nunca escribe en GitHub. Para repositorios con permiso, el botón **Preparar cambio de README** reutiliza el flujo existente de propuesta, diff, confirmación, comprobación SHA y escritura mediante Octokit. En repositorios públicos externos solo se permite analizar, regenerar y copiar el Markdown.
+
+Limitaciones: se inspeccionan como máximo ocho archivos técnicos, diez mil caracteres por archivo, veinte mil caracteres del README y sesenta mil caracteres de contexto total. Las respuestas no se almacenan permanentemente.
 
 ### Escrituras seguras
 
