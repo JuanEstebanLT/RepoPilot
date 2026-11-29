@@ -1,6 +1,6 @@
 {
-  "name": "github-repo-manager-server",
-  "version": "1.0.0",
+  "name": "repopilot-server",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {

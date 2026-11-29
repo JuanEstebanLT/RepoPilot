@@ -14,7 +14,7 @@ export function getOctokit() {
   if (!client) {
     client = new Octokit({
       auth: env.githubToken,
-      userAgent: 'github-repo-manager/1.0.0',
+      userAgent: 'repopilot/1.1.0',
       request: {
         timeout: 15000,
         headers: {
