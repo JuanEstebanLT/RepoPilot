@@ -2,7 +2,7 @@
 
 Este archivo registra cambios relevantes de RepoPilot. La estructura sigue los principios de Keep a Changelog y el proyecto usa Semantic Versioning.
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-11-29
 
 ### Added
 
@@ -107,6 +107,6 @@ Este archivo registra cambios relevantes de RepoPilot. La estructura sigue los p
 - GitHub PAT almacenado exclusivamente en el backend.
 - Escrituras protegidas mediante vista previa, confirmación y comprobación del estado vigente.
 
-[1.2.0]: https://github.com/JuanEstebanLT/RepoPilot/compare/v1.1.0...HEAD
+[1.2.0]: https://github.com/JuanEstebanLT/RepoPilot/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/JuanEstebanLT/RepoPilot/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/JuanEstebanLT/RepoPilot/tree/v1.0.0

@@ -1,7 +1,6 @@
 # RepoPilot
 
-![Versión estable](https://img.shields.io/badge/estable-v1.1.0-2563eb)
-![Próxima versión](https://img.shields.io/badge/pr%C3%B3xima-v1.2.0--unreleased-a78bfa)
+![Versión](https://img.shields.io/badge/versi%C3%B3n-v1.2.0-2563eb)
 ![Node.js](https://img.shields.io/badge/Node.js-22.12%2B-339933?logo=nodedotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111827)
 ![Pruebas](https://img.shields.io/badge/tests-109%20passing-22c55e)
@@ -14,9 +13,9 @@ RepoPilot combina análisis determinista, GitHub REST API, creación avanzada de
 
 ## Estado de la versión
 
-- `v1.1.0` es la versión estable publicada actualmente.
-- `v1.2.0` es la próxima versión propuesta y todavía no ha sido publicada.
-- Los cambios en preparación se documentan en [CHANGELOG.md](CHANGELOG.md).
+- El código y la documentación corresponden a `v1.2.0` de RepoPilot.
+- Las versiones publicadas pueden consultarse en [GitHub Releases](https://github.com/JuanEstebanLT/RepoPilot/releases).
+- Los cambios de la versión se documentan en [CHANGELOG.md](CHANGELOG.md).
 
 ## Capacidades principales
 
