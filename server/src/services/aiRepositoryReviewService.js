@@ -128,11 +128,14 @@ REGLAS OBLIGATORIAS
 5. Identifica fortalezas reales además de oportunidades de mejora.
 6. No califiques todo como crítico. Usa P0 solo con evidencia de impacto crítico; ordena P0, P1, P2 y P3.
 7. Distingue archivos existentes de archivos nuevos propuestos.
-8. Los ejemplos deben ser breves y orientativos. No generes implementaciones completas.
-9. Cada prompt debe incluir repositorio, objetivo, contexto confirmado, evidencia, archivos, restricciones, criterios de aceptación, pruebas y elementos que no deben modificarse.
-10. No incluyas secretos, credenciales, tokens ni valores sensibles.
-11. La revisión es orientativa y de solo lectura. No sugieras que ya aplicaste cambios.
-12. Devuelve únicamente JSON válido conforme al schema solicitado.`;
+8. Los ejemplos deben ser breves, usar únicamente tecnologías detectadas y comprobar el comportamiento real del hallazgo. Nunca generes aserciones constantes o pruebas que pasarían sin ejecutar la funcionalidad objetivo.
+9. Si el contexto no permite producir un ejemplo correcto, devuelve example como null y ofrece pasos verificables. No inventes imports, dependencias, endpoints ni rutas existentes.
+10. Para pruebas de endpoints confirmados, ejercita la aplicación real y valida el código HTTP y el cuerpo esperado; no sustituyas la verificación por assert(1 === 1), expect(true) u otros equivalentes triviales.
+11. Cada prompt debe incluir repositorio, objetivo, contexto confirmado, evidencia, archivos, pasos, restricciones, criterios de aceptación específicos, pruebas y elementos que no deben modificarse.
+12. Los criterios de aceptación deben derivarse del hallazgo concreto y comprobar resultados observables, regresiones y límites de alcance; ejecutar un comando por sí solo no es un criterio suficiente.
+13. No incluyas secretos, credenciales, tokens ni valores sensibles.
+14. La revisión es orientativa y de solo lectura. No sugieras que ya aplicaste cambios.
+15. Devuelve únicamente JSON válido conforme al schema solicitado.`;
 
 const TEXT_FILE = /(^|\/)(dockerfile|makefile|\.env\.example)$|\.(?:js|jsx|ts|tsx|mjs|cjs|json|ya?ml|toml|xml|gradle|properties|py|java|kt|go|rs|php|rb|cs|md|txt)$/i;
 const REVIEW_SENSITIVE_PATH = /(^|\/)(\.env(?:\..*)?|[^/]*\.(?:pem|key)|credentials?[^/]*|secrets?[^/]*|tokens?[^/]*|private[^/]*|service-account[^/]*|id_rsa|id_ed25519)$/i;
@@ -244,6 +247,439 @@ function redactValue(value) {
   return value;
 }
 
+const unique = (items) => [...new Set(items.filter(Boolean))];
+const promptList = (items, empty = 'Ninguno identificado.') => (items.length
+  ? items.map((item) => `- ${item}`).join('\n')
+  : `- ${empty}`);
+
+function confirmedRepositoryPaths(context) {
+  return new Set(unique([
+    ...(context.structure || []),
+    ...(context.dependencyFiles || []),
+    ...(context.manifests || []).map(({ path }) => path),
+    ...(context.selectedFiles || []).map(({ path }) => path),
+    context.readme?.path,
+  ].filter(isSafeReviewPath)));
+}
+
+function findingSourceText(finding) {
+  return [
+    finding.title, finding.evidence, finding.explanation, finding.recommendation,
+    ...(finding.implementation?.steps || []), finding.generatedPrompt,
+  ].filter(Boolean).join('\n');
+}
+
+function classifyFindingFiles(finding, existingPaths) {
+  const mentioned = findingSourceText(finding).toLowerCase();
+  const modelPaths = (finding.implementation.files || [])
+    .map(({ path }) => String(path).trim().replaceAll('\\', '/'))
+    .filter((path) => path && isSafeReviewPath(path));
+  const relevantExisting = [...existingPaths].filter((path) => mentioned.includes(path.toLowerCase()));
+  const paths = unique([...modelPaths, ...relevantExisting]);
+  const files = paths.map((path) => ({ path, status: existingPaths.has(path) ? 'existing' : 'proposed' }));
+  return {
+    files,
+    existingFiles: files.filter(({ status }) => status === 'existing').map(({ path }) => path),
+    proposedFiles: files.filter(({ status }) => status === 'proposed').map(({ path }) => path),
+  };
+}
+
+const SOURCE_FILE_ROUTE = /\.(?:js|jsx|ts|tsx|mjs|cjs|py|java|kt|go|rs|rb|php|cs|md|ya?ml|toml|xml|gradle)$/i;
+const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+
+function normalizeEndpointPath(candidate) {
+  let path = String(candidate || '').trim().replace(/^[`'"([{<*]+/, '');
+  path = path.replace(/[`'"\])}>*]+$/g, '').replace(/[,;:!?]+$/g, '').replace(/\.$/, '');
+  if (!path.startsWith('/') || SOURCE_FILE_ROUTE.test(path)) return null;
+  return path;
+}
+
+function extractEndpointReferences(text) {
+  const value = String(text || '');
+  const expressions = [
+    /\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+[`'"(]*(\/(?:[^\s`'"\)\]}> ,;]+)?)/gi,
+    /\b(?:endpoint|ruta|solicitud\s+(?:a|al)|consultar)\s+[`'"(*]*(\/(?:[^\s`'"\)\]}> ,;]+)?)/gi,
+  ];
+  const references = [];
+  for (const expression of expressions) {
+    for (const match of value.matchAll(expression)) {
+      const method = HTTP_METHODS.includes(String(match[1]).toUpperCase()) ? String(match[1]).toUpperCase() : null;
+      const path = normalizeEndpointPath(match[method ? 2 : 1]);
+      if (path) references.push({ method, path, index: match.index });
+    }
+  }
+  return references
+    .sort((left, right) => left.index - right.index)
+    .filter((reference, index, items) => items.findIndex(({ method, path }) => method === reference.method && path === reference.path) === index)
+    .map(({ method, path }) => ({ method, path }));
+}
+
+export function extractEndpointReference(text) {
+  return extractEndpointReferences(text)[0] || null;
+}
+
+function stripJavaScriptComments(source) {
+  const value = String(source || '');
+  let output = '';
+  let quote = null;
+  let escaped = false;
+  let lineComment = false;
+  let blockComment = false;
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+    const next = value[index + 1];
+    if (lineComment) {
+      if (character === '\n') { lineComment = false; output += '\n'; } else output += ' ';
+      continue;
+    }
+    if (blockComment) {
+      if (character === '*' && next === '/') { output += '  '; index += 1; blockComment = false; }
+      else output += character === '\n' ? '\n' : ' ';
+      continue;
+    }
+    if (quote) {
+      output += character;
+      if (escaped) escaped = false;
+      else if (character === '\\') escaped = true;
+      else if (character === quote) quote = null;
+      continue;
+    }
+    if (character === '/' && next === '/') { output += '  '; index += 1; lineComment = true; continue; }
+    if (character === '/' && next === '*') { output += '  '; index += 1; blockComment = true; continue; }
+    if (character === "'" || character === '"' || character === '`') quote = character;
+    output += character;
+  }
+  return output;
+}
+
+function maskJavaScriptStrings(source) {
+  const value = String(source || '');
+  let output = '';
+  let quote = null;
+  let escaped = false;
+  for (const character of value) {
+    if (quote) {
+      output += character === '\n' ? '\n' : ' ';
+      if (escaped) escaped = false;
+      else if (character === '\\') escaped = true;
+      else if (character === quote) quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"' || character === '`') {
+      quote = character;
+      output += ' ';
+    } else output += character;
+  }
+  return output;
+}
+
+function readStringLiteral(source, start) {
+  let index = start;
+  while (/\s/.test(source[index] || '')) index += 1;
+  const quote = source[index];
+  if (!['\'', '"', '`'].includes(quote)) return null;
+  let value = '';
+  let escaped = false;
+  for (index += 1; index < source.length; index += 1) {
+    const character = source[index];
+    if (escaped) { value += character; escaped = false; continue; }
+    if (character === '\\') { escaped = true; continue; }
+    if (character === quote) return value.includes('${') ? null : { value, end: index + 1 };
+    value += character;
+  }
+  return null;
+}
+
+function readObjectLiteral(source, start) {
+  let index = start;
+  while (/\s/.test(source[index] || '')) index += 1;
+  if (source[index] !== '{') return null;
+  const contentStart = index + 1;
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  for (; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (character === '\\') escaped = true;
+      else if (character === quote) quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"' || character === '`') { quote = character; continue; }
+    if (character === '{') depth += 1;
+    if (character === '}' && --depth === 0) return source.slice(contentStart, index);
+  }
+  return null;
+}
+
+function literalJsonFields(source) {
+  const fields = [];
+  const property = /(?:['"]([^'"]+)['"]|([A-Za-z_$][\w$-]*))\s*:\s*(?:['"]([^'"]*)['"]|(-?\d+(?:\.\d+)?)|(true|false|null))/gi;
+  for (const match of String(source || '').matchAll(property)) {
+    fields.push({ name: match[1] || match[2], value: match[3] ?? match[4] ?? match[5] });
+  }
+  return fields;
+}
+
+function joinEndpointPaths(prefix, path) {
+  if (prefix === '/') return path;
+  if (path === '/') return prefix.replace(/\/$/, '') || '/';
+  return `${prefix.replace(/\/$/, '')}/${path.replace(/^\//, '')}`;
+}
+
+function routeMetadata(source) {
+  const uncommented = stripJavaScriptComments(source);
+  const code = maskJavaScriptStrings(uncommented);
+  const directReceivers = new Set(['app', 'server']);
+  for (const match of code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*express\s*\(\s*\)/g)) directReceivers.add(match[1]);
+  const mounts = new Map();
+  const mountCall = /\b(?:app|server)\.use\s*\(/g;
+  for (const match of code.matchAll(mountCall)) {
+    const prefixLiteral = readStringLiteral(uncommented, match.index + match[0].length);
+    if (!prefixLiteral) continue;
+    const prefix = normalizeEndpointPath(prefixLiteral.value);
+    const receiverMatch = code.slice(prefixLiteral.end).match(/^\s*,\s*([A-Za-z_$][\w$]*)/);
+    if (!prefix || !receiverMatch) continue;
+    const receiver = receiverMatch[1];
+    if (!mounts.has(receiver)) mounts.set(receiver, new Set());
+    mounts.get(receiver).add(prefix);
+  }
+  const definitions = [];
+  const routeCall = /\b([A-Za-z_$][\w$]*)\.(get|post|put|patch|delete|head|options)\s*\(/gi;
+  for (const match of code.matchAll(routeCall)) {
+    const literal = readStringLiteral(uncommented, match.index + match[0].length);
+    const localPath = normalizeEndpointPath(literal?.value);
+    if (!localPath) continue;
+    const receiver = match[1];
+    let path = directReceivers.has(receiver) ? localPath : null;
+    const prefixes = mounts.get(receiver);
+    if (!path && prefixes?.size === 1) path = joinEndpointPaths([...prefixes][0], localPath);
+    if (!path) continue;
+    definitions.push({ receiver, method: match[2].toUpperCase(), path, index: match.index });
+  }
+  return { uncommented, definitions };
+}
+
+function endpointResponse(block) {
+  const code = maskJavaScriptStrings(block);
+  const candidates = [];
+  let chainedStatuses = 0;
+  const jsonCall = /\b(?:res|response|reply)\s*\.\s*(?:status\s*\(\s*(\d{3})\s*\)\s*\.\s*)?json\s*\(\s*/gi;
+  for (const match of code.matchAll(jsonCall)) {
+    const object = readObjectLiteral(block, match.index + match[0].length);
+    if (object === null) continue;
+    if (match[1]) chainedStatuses += 1;
+    candidates.push({ status: match[1] ? Number(match[1]) : 200, responseType: 'json', responseFields: literalJsonFields(object) });
+  }
+  const sendStatus = /\b(?:res|response|reply)\s*\.\s*sendStatus\s*\(\s*(\d{3})\s*\)/gi;
+  for (const match of code.matchAll(sendStatus)) candidates.push({ status: Number(match[1]), responseType: null, responseFields: [] });
+  const statusCalls = [...code.matchAll(/\b(?:res|response|reply)\s*\.\s*status\s*\(\s*\d{3}\s*\)/gi)].length;
+  const uniqueCandidates = [...new Map(candidates.map((candidate) => [JSON.stringify(candidate), candidate])).values()];
+  const ambiguous = statusCalls > chainedStatuses || uniqueCandidates.length > 1;
+  if (uniqueCandidates.length !== 1 || ambiguous) {
+    return { status: null, responseType: null, responseFields: [], responseAmbiguous: candidates.length > 1 || ambiguous };
+  }
+  return { ...uniqueCandidates[0], responseAmbiguous: false };
+}
+
+function confirmedEndpointBehaviors(context) {
+  const behaviors = [];
+  for (const file of context.selectedFiles || []) {
+    if (!/\.(?:js|ts|mjs|cjs)$/i.test(file.path)) continue;
+    const { uncommented, definitions } = routeMetadata(file.content);
+    definitions.forEach((definition, index) => {
+      const end = definitions[index + 1]?.index ?? Math.min(uncommented.length, definition.index + 1_500);
+      const block = uncommented.slice(definition.index, end);
+      const response = endpointResponse(block);
+      behaviors.push({
+        method: definition.method, path: definition.path, file: file.path, ...response,
+      });
+    });
+  }
+  return behaviors;
+}
+
+function endpointFromFinding(context, finding) {
+  const references = extractEndpointReferences(findingSourceText(finding));
+  if (!references.length) return null;
+  const behaviors = confirmedEndpointBehaviors(context);
+  for (const reference of references) {
+    const confirmed = behaviors.find(({ path, method }) => path === reference.path && (!reference.method || reference.method === method));
+    if (confirmed) return confirmed;
+  }
+  return { ...references[0], status: null, responseType: null, responseFields: [], file: null };
+}
+
+function literalAssertionValue(token) {
+  const value = String(token || '').trim();
+  if (/^(?:true|false|null|undefined|-?\d+(?:\.\d+)?)$/.test(value)) return value;
+  if (/^(['"])[\s\S]*\1$/.test(value)) return value.slice(1, -1);
+  return null;
+}
+
+export function isObviouslyTrivialTestExample(code) {
+  const value = String(code || '');
+  if (/\b(?:assert|assert\.ok)\s*\(\s*true\s*(?:,|\))/i.test(value)) return true;
+  const assertions = /\bassert\.(?:equal|strictEqual|deepEqual)\s*\(\s*([^,\n()]+)\s*,\s*([^,\n()]+)(?:,[^)]*)?\)/gi;
+  for (const match of value.matchAll(assertions)) {
+    const left = literalAssertionValue(match[1]);
+    const right = literalAssertionValue(match[2]);
+    if (left !== null && right !== null && left === right) return true;
+  }
+  const expectations = /\bexpect\s*\(\s*([^()\n]+)\s*\)\s*\.\s*(?:toBe|toEqual)\s*\(\s*([^()\n]+)\s*\)/gi;
+  for (const match of value.matchAll(expectations)) {
+    const actual = literalAssertionValue(match[1]);
+    const expected = literalAssertionValue(match[2]);
+    if (actual !== null && expected !== null && actual === expected) return true;
+  }
+  if (/\bexpect\s*\(\s*true\s*\)\s*\.\s*toBeTruthy\s*\(\s*\)/i.test(value)) return true;
+  if (/\bexpect\s*\(\s*false\s*\)\s*\.\s*toBeFalsy\s*\(\s*\)/i.test(value)) return true;
+  return false;
+}
+
+function usableExample(example, finding, context) {
+  if (!example?.code) return null;
+  const code = example.code;
+  if (isObviouslyTrivialTestExample(code)) return null;
+  const endpoint = endpointFromFinding(context, finding);
+  if (finding.category === 'testing' && endpoint) {
+    const checksEndpoint = code.includes(endpoint.path);
+    const checksStatus = /status(?:Code)?|\.expect\s*\(\s*2\d\d/i.test(code);
+    const checksBody = /\.body\b|\.json\s*\(|response\s*\.|status\s*[:=]\s*['"]?ok/i.test(code);
+    if (!checksEndpoint || !checksStatus || !checksBody) return null;
+  }
+  return example;
+}
+
+function contextFacts(context) {
+  const facts = [];
+  const languages = Object.keys(context.languages || {});
+  if (languages.length) facts.push(`Lenguajes detectados: ${languages.join(', ')}.`);
+  if (context.frameworks?.length) facts.push(`Tecnologías confirmadas: ${context.frameworks.join(', ')}.`);
+  const scripts = Object.keys(context.scripts || {});
+  if (scripts.length) facts.push(`Scripts disponibles: ${scripts.join(', ')}.`);
+  if (context.repository?.defaultBranch) facts.push(`Rama principal: ${context.repository.defaultBranch}.`);
+  facts.push('La implementación debe limitarse a la evidencia y a los archivos confirmados en el contexto seleccionado.');
+  return facts;
+}
+
+function acceptanceCriteria(context, finding) {
+  const endpoint = endpointFromFinding(context, finding);
+  const criteria = [
+    `La recomendación «${finding.title}» queda implementada y responde a la evidencia descrita.`,
+  ];
+  if (endpoint) {
+    const request = `${endpoint.method || 'HTTP'} \`${endpoint.path}\``;
+    criteria.push(endpoint.status
+      ? `Una solicitud ${request} devuelve HTTP ${endpoint.status}.`
+      : `Una solicitud ${request} devuelve el código HTTP esperado, que debe verificarse con el código del repositorio.`);
+    if (endpoint.responseType === 'json') criteria.push('La respuesta contiene un objeto JSON.');
+    if (endpoint.responseFields.length) {
+      endpoint.responseFields.forEach(({ name, value }) => criteria.push(`El campo \`${name}\` contiene el valor \`${value}\`.`));
+    } else {
+      criteria.push(`La prueba valida el cuerpo de la respuesta de \`${endpoint.path}\` sin inventar campos ni valores no confirmados.`);
+    }
+    criteria.push(`La prueba ejecuta realmente ${request}.`);
+  } else {
+    criteria.push(`El comportamiento esperado se verifica con una comprobación observable relacionada con ${finding.category}.`);
+  }
+  criteria.push('Las pruebas no utilizan aserciones constantes ni casos que puedan pasar sin ejecutar la funcionalidad objetivo.');
+  criteria.push('La funcionalidad existente permanece operativa y no se introducen cambios fuera del alcance del hallazgo.');
+  return criteria;
+}
+
+function findingKind(finding) {
+  const text = findingSourceText(finding);
+  if (finding.category === 'documentation') return 'documentation';
+  if (finding.category === 'architecture') return 'architecture';
+  if (finding.category === 'security') return 'security';
+  if (finding.category === 'testing' && /(?:falta|ausencia|sin|no\s+(?:hay|existen|incluye|define|se\s+detectaron)).{0,50}(?:pruebas?|tests?)|(?:pruebas?|tests?).{0,50}(?:ausentes|inexistentes|no\s+detectadas)/i.test(text)) return 'missing-tests';
+  if (/(?:bug|defecto|error\s+funcional|comportamiento\s+incorrecto|no\s+funciona|regresi[oó]n)/i.test(text)) return 'confirmed-defect';
+  return 'general';
+}
+
+function validationSteps(context, finding) {
+  const kind = findingKind(finding);
+  const steps = [];
+  if (kind === 'missing-tests') {
+    steps.push('Crear pruebas que ejecuten funcionalidades reales y verifiquen resultados observables.');
+    steps.push('Comprobar que las aserciones detectan respuestas o comportamientos incorrectos, sin exigir que la primera ejecución falle.');
+  } else if (kind === 'confirmed-defect') {
+    steps.push(`Reproducir el comportamiento defectuoso descrito en «${finding.title}» cuando sea viable.`);
+    steps.push('Añadir una prueba de regresión que detecte el defecto y confirmar que la corrección la hace pasar.');
+  } else if (kind === 'documentation') {
+    steps.push('Verificar que las instrucciones, comandos, rutas y referencias documentadas correspondan al proyecto real.');
+    steps.push('No añadir pruebas unitarias si el cambio es exclusivamente documental; validar enlaces y comandos cuando sea posible.');
+  } else if (kind === 'architecture') {
+    steps.push('Verificar las responsabilidades y dependencias afectadas, conservando el comportamiento público existente.');
+    steps.push('Ejecutar las regresiones pertinentes de los componentes involucrados.');
+  } else if (kind === 'security') {
+    steps.push('Verificar el control de seguridad relacionado con el hallazgo mediante casos seguros y no destructivos.');
+    steps.push('Confirmar que la validación no expone secretos ni información sensible.');
+  } else {
+    steps.push(`Añadir o actualizar una comprobación observable relacionada con «${finding.title}».`);
+  }
+  const endpoint = endpointFromFinding(context, finding);
+  if (endpoint) {
+    const request = `${endpoint.method || 'HTTP'} \`${endpoint.path}\``;
+    steps.push(`Implementar una prueba automatizada que ejecute ${request}.`);
+    if (endpoint.status) steps.push(`Comprobar el código HTTP ${endpoint.status}.`);
+    else steps.push('Confirmar en el código y comprobar el código HTTP esperado.');
+    if (endpoint.responseType === 'json') steps.push('Validar el contenido JSON esperado.');
+    if (endpoint.responseFields.length) {
+      steps.push(`Verificar ${endpoint.responseFields.map(({ name, value }) => `\`${name}\`: \`${value}\``).join(', ')}.`);
+    } else steps.push('Verificar únicamente los campos y valores de respuesta que puedan confirmarse en el código.');
+  }
+  const scripts = context.scripts || {};
+  if (Object.hasOwn(scripts, 'test')) steps.push('Ejecutar `npm test` y confirmar que la prueba específica y la suite completa finalizan correctamente.');
+  if (Object.hasOwn(scripts, 'build')) steps.push('Ejecutar `npm run build` para comprobar que la compilación no presenta regresiones.');
+  if (!Object.hasOwn(scripts, 'test')) steps.push('Ejecutar el mecanismo de pruebas disponible en el repositorio y documentar el resultado de la validación específica.');
+  return steps;
+}
+
+function buildFindingPrompt(context, finding, implementation) {
+  const title = `${finding.priority} — ${finding.title}`;
+  const sections = [
+    `# ${title}`,
+    `## Repositorio\n\n${context.repository.fullName}`,
+    `## Objetivo\n\n${finding.recommendation}`,
+    `## Contexto confirmado\n\n${promptList(contextFacts(context))}`,
+    `## Evidencia del problema\n\n${finding.evidence}`,
+    `## Archivos existentes\n\n${promptList(implementation.existingFiles)}`,
+    `## Archivos propuestos\n\n${promptList(implementation.proposedFiles)}`,
+    `## Pasos de implementación\n\n${promptList(implementation.steps)}`,
+    '## Restricciones\n\n- No expongas secretos ni credenciales.\n- No inventes dependencias, rutas ni comportamientos no confirmados.\n- No modifiques elementos fuera del objetivo.\n- Conserva la funcionalidad existente y revisa los cambios antes de escribir.',
+    `## Criterios de aceptación\n\n${promptList(acceptanceCriteria(context, finding))}`,
+    `## Pruebas y validación\n\n${promptList(validationSteps(context, finding))}`,
+  ];
+  return sanitizeReviewText(sections.join('\n\n'), 12_000);
+}
+
+function buildMasterPrompt(context, findings) {
+  const existingFiles = unique(findings.flatMap(({ implementation }) => implementation.existingFiles));
+  const proposedFiles = unique(findings.flatMap(({ implementation }) => implementation.proposedFiles));
+  const objectives = findings.map(({ priority: findingPriority, title, recommendation }) => `${findingPriority} · ${title}: ${recommendation}`);
+  const evidence = findings.map(({ title, evidence: itemEvidence }) => `${title}: ${itemEvidence}`);
+  const steps = findings.flatMap(({ title, implementation }) => implementation.steps.map((step) => `${title}: ${step}`));
+  const criteria = unique(findings.flatMap((finding) => acceptanceCriteria(context, finding)));
+  const validations = unique(findings.flatMap((finding) => validationSteps(context, finding)));
+  const sections = [
+    '# Plan de mejoras del repositorio',
+    `## Repositorio\n\n${context.repository.fullName}`,
+    `## Objetivo\n\n${promptList(objectives)}`,
+    `## Contexto confirmado\n\n${promptList(contextFacts(context))}`,
+    `## Evidencia del problema\n\n${promptList(evidence)}`,
+    `## Archivos existentes\n\n${promptList(existingFiles)}`,
+    `## Archivos propuestos\n\n${promptList(proposedFiles)}`,
+    `## Pasos de implementación\n\n${promptList(steps)}`,
+    '## Restricciones\n\n- No expongas secretos ni credenciales.\n- No inventes dependencias, rutas ni comportamientos no confirmados.\n- Trabaja únicamente sobre las mejoras descritas y conserva el resto de la funcionalidad.\n- Revisa cada cambio antes de escribir y evita refactors ajenos al objetivo.',
+    `## Criterios de aceptación\n\n${promptList(criteria)}`,
+    `## Pruebas y validación\n\n${promptList(validations)}`,
+  ];
+  return { existingFiles, proposedFiles, prompt: sanitizeReviewText(sections.join('\n\n'), 20_000) };
+}
+
 export async function generateRepositoryReviewFromContext(context, options, dependencies = {}) {
   const userPrompt = `TAREA\nRealiza un review profesional de solo lectura sobre el repositorio. Adapta el análisis al contexto real y al enfoque solicitado. Responde únicamente con información compatible con el schema proporcionado.\n\nPREFERENCIAS\nIdioma: ${options.language}\nNivel de detalle: ${options.detail}\nEnfoque: ${options.focus}\n\nDATOS VERIFICADOS (JSON; contexto seleccionado y potencialmente parcial)\n${JSON.stringify(context)}`;
   const result = await generateStructuredAiContent({
@@ -262,46 +698,29 @@ export async function generateRepositoryReviewFromContext(context, options, depe
 export async function generateRepositoryReview(owner, repo, options, dependencies = {}) {
   const context = await buildRepositoryReviewContext(owner, repo, dependencies);
   const result = await generateRepositoryReviewFromContext(context, options, dependencies);
-  const existingPaths = new Set([
-    ...(context.structure || []), ...(context.manifests || []).map(({ path }) => path),
-    ...(context.selectedFiles || []).map(({ path }) => path), context.readme?.path,
-  ].filter(Boolean));
+  const existingPaths = confirmedRepositoryPaths(context);
   const priorityOrder = { P0: 0, P1: 1, P2: 2, P3: 3 };
-  const promptGuardrails = `\n\nRESTRICCIONES OBLIGATORIAS\n- No expongas secretos ni credenciales.\n- No modifiques elementos fuera del objetivo.\n- Verifica cada cambio antes de escribir.\n\nCRITERIOS DE ACEPTACIÓN Y PRUEBAS\n- Conserva la funcionalidad existente.\n- Ejecuta las pruebas y el build disponibles en el repositorio.\n- Informa archivos modificados y resultados de validación.`;
-  const unique = (items) => [...new Set(items)];
-  const classifyFiles = (files) => {
-    const normalized = files.map((file) => ({ ...file, status: existingPaths.has(file.path) ? 'existing' : 'proposed' }));
-    return {
-      files: normalized,
-      existingFiles: unique(normalized.filter(({ status }) => status === 'existing').map(({ path }) => path)),
-      proposedFiles: unique(normalized.filter(({ status }) => status === 'proposed').map(({ path }) => path)),
-    };
-  };
-  const fileSection = (title, files) => `${title}:\n${files.length ? files.map((path) => `- ${path}`).join('\n') : '- Ninguno identificado.'}`;
-  const stripAmbiguousFileLines = (prompt) => String(prompt || '').split('\n')
-    .filter((line) => !/^\s*(?:[-*]\s*)?(?:archivos?|files?)(?:\s+(?:relevantes?|relacionados?|afectados?))?\s*:/i.test(line))
-    .join('\n').trim();
-  const protectPrompt = (prompt, limit, existingFiles, proposedFiles) => sanitizeReviewText(
-    `Trabaja en el repositorio ${context.repository.fullName}.\n\n${fileSection('Archivos existentes', existingFiles)}\n\n${fileSection('Archivos propuestos', proposedFiles)}\n\n${stripAmbiguousFileLines(prompt)}${promptGuardrails}`,
-    limit
-  );
   const findings = result.findings.map((finding) => {
-    const implementation = { ...finding.implementation, ...classifyFiles(finding.implementation.files) };
+    const classified = classifyFindingFiles(finding, existingPaths);
+    const implementation = {
+      ...finding.implementation,
+      ...classified,
+      example: usableExample(finding.implementation.example, finding, context),
+    };
     return {
       ...finding,
       implementation,
-      generatedPrompt: protectPrompt(finding.generatedPrompt, 12_000, implementation.existingFiles, implementation.proposedFiles),
+      generatedPrompt: buildFindingPrompt(context, finding, implementation),
     };
   }).sort((left, right) => priorityOrder[left.priority] - priorityOrder[right.priority]);
-  const existingFiles = unique(findings.flatMap(({ implementation }) => implementation.existingFiles));
-  const proposedFiles = unique(findings.flatMap(({ implementation }) => implementation.proposedFiles));
+  const masterPrompt = buildMasterPrompt(context, findings);
   return {
     ...result,
     findings,
     priorities: [...result.priorities].sort((left, right) => priorityOrder[left.priority] - priorityOrder[right.priority]),
-    existingFiles,
-    proposedFiles,
-    generatedPrompt: protectPrompt(result.generatedPrompt, 20_000, existingFiles, proposedFiles),
+    existingFiles: masterPrompt.existingFiles,
+    proposedFiles: masterPrompt.proposedFiles,
+    generatedPrompt: masterPrompt.prompt,
     repository: context.repository,
     contextLimits: context.limits,
     readOnly: true,

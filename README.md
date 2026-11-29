@@ -1,9 +1,10 @@
 # RepoPilot
 
-![Versión](https://img.shields.io/badge/versi%C3%B3n-1.1.0--unreleased-2563eb)
+![Versión estable](https://img.shields.io/badge/estable-v1.1.0-2563eb)
+![Próxima versión](https://img.shields.io/badge/pr%C3%B3xima-v1.2.0--unreleased-a78bfa)
 ![Node.js](https://img.shields.io/badge/Node.js-22.12%2B-339933?logo=nodedotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111827)
-![Pruebas](https://img.shields.io/badge/tests-65%20passing-22c55e)
+![Pruebas](https://img.shields.io/badge/tests-109%20passing-22c55e)
 
 Gestor, explorador, analizador y asistente inteligente para repositorios GitHub construido con React, Express, Octokit y Gemini.
 
@@ -13,9 +14,9 @@ RepoPilot combina análisis determinista, GitHub REST API, creación avanzada de
 
 ## Estado de la versión
 
-- `v1.0.0` es la versión estable actual de `main`.
-- `1.1.0` está en preparación y todavía no tiene tag ni GitHub Release.
-- Los cambios previstos se documentan en [CHANGELOG.md](CHANGELOG.md).
+- `v1.1.0` es la versión estable publicada actualmente.
+- `v1.2.0` es la próxima versión propuesta y todavía no ha sido publicada.
+- Los cambios en preparación se documentan en [CHANGELOG.md](CHANGELOG.md).
 
 ## Capacidades principales
 
@@ -80,6 +81,8 @@ La creación usa una vista previa que no escribe en GitHub. Tras la confirmació
 
 Una ejecución `partial` conserva el repositorio y las etapas completadas. La interfaz puede reanudar sólo las operaciones pendientes; si el proceso local se perdió, la recuperación reconstruye el trabajo, valida el ID del repositorio y evita repetir operaciones ya aplicadas.
 
+Después de aplicar configuraciones, RepoPilot contrasta los valores confirmados por GitHub. Si el repositorio fue creado pero alguna opción solicitada no quedó activa, el resultado termina como completado con observaciones y muestra advertencias específicas sin iniciar reintentos infinitos ni recrear el repositorio.
+
 ### Issues y escrituras seguras
 
 - lista issues abiertos, cerrados o todos y excluye pull requests;
@@ -138,6 +141,37 @@ Cada resultado indica:
 
 Gemini nunca escribe directamente en GitHub.
 
+## Review profesional con Gemini
+
+El Review profesional es una herramienta independiente del analizador determinista y del asistente para README. Examina un contexto técnico seleccionado y devuelve una evaluación orientativa sin modificar archivos, issues, configuraciones ni otros recursos de GitHub.
+
+El resultado estructurado incluye:
+
+- puntuación general de `0` a `100`, acompañada de nivel y explicación;
+- fortalezas respaldadas por evidencia;
+- hallazgos clasificados por categoría, severidad y prioridad `P0`–`P3`;
+- recomendación y pasos de implementación para cada hallazgo;
+- separación entre archivos existentes confirmados y archivos nuevos propuestos;
+- criterios de aceptación y validaciones específicas para el problema analizado;
+- información que no pudo determinarse con el contexto disponible;
+- prompts individuales, un prompt maestro y un prompt formado a partir de hallazgos seleccionados.
+
+Los prompts se componen en Markdown mediante secciones deterministas para repositorio, objetivo, contexto, evidencia, archivos, pasos, restricciones, criterios de aceptación y pruebas. Pueden editarse y copiarse, pero nunca ejecutan cambios automáticamente.
+
+### Precisión y límites del Review
+
+RepoPilot analiza rutas HTTP de manera estática y conservadora. Normaliza puntuación, admite la ruta raíz `/`, ignora ejemplos presentes únicamente en comentarios o cadenas y puede resolver prefijos locales de routers cuando el montaje es inequívoco. Si una ruta tiene respuestas condicionales, prefijos desconocidos o evidencia insuficiente, evita combinar status y cuerpos incompatibles y solicita verificación.
+
+También descarta ejemplos con aserciones constantes evidentes, como comparaciones entre literales que siempre pasan. Estas comprobaciones son heurísticas: no sustituyen un parser completo, una revisión humana ni la ejecución real de las pruebas.
+
+El contexto del Review está limitado a 12 archivos, 8.000 caracteres por archivo, 80.000 caracteres totales, 500 entradas de árbol y profundidad 6. Se priorizan manifiestos, entrypoints, configuración, tests, CI y documentación. El código recuperado se trata como información no confiable, no se ejecuta y no puede reemplazar las instrucciones de seguridad del sistema.
+
+## Configuración y experiencia de uso
+
+La pantalla Configuración presenta por separado el estado de GitHub, la disponibilidad opcional de Gemini, el modelo predeterminado y los modelos compatibles descubiertos para la cuenta. La ausencia de Gemini no bloquea GitHub ni el análisis determinista.
+
+La interfaz utiliza navegación por hash compatible con Atrás y Adelante, sidebar adaptable, estados de carga y error comprensibles y layouts responsive para escritorio, portátil, tablet y móvil. Los formularios, modales, tarjetas, resultados de creación, Issues y herramientas del Analizador conservan todas sus funciones al reorganizarse según el ancho disponible.
+
 ## Arquitectura
 
 ```text
@@ -148,18 +182,21 @@ React + Vite
    │  /api
    ▼
 Express
-   ├── Octokit
-   │      │
-   │      ▼
-   │   GitHub REST API
+   ├── Validación Zod
+   ├── Servicios de GitHub
+   │      └── Octokit
+   │             │
+   │             ▼
+   │        GitHub REST API
    │
-   └── @google/genai
-          │
-          ▼
-        Gemini
+   └── Servicios de IA
+          └── @google/genai
+                 │
+                 ▼
+               Gemini
 ```
 
-El GitHub PAT y la Gemini API key sólo existen en el backend. Express escucha en `127.0.0.1`, restringe orígenes locales y exige una cabecera de cliente en las rutas protegidas. La IA produce contenido editable, mientras que todas las escrituras siguen pasando por los controles de RepoPilot y Octokit.
+El GitHub PAT y la Gemini API key sólo existen en el backend. Express escucha en `127.0.0.1`, restringe orígenes locales y exige una cabecera de cliente en las rutas protegidas. Zod valida parámetros, payloads y respuestas estructuradas. Los servicios separan análisis, creación, modelos IA, asistencia README y Review profesional; la IA produce contenido editable, mientras que todas las escrituras siguen pasando por los controles de RepoPilot y Octokit.
 
 Este diseño es apropiado para uso local con una sola persona. Un despliegue público requiere OAuth o GitHub App, sesiones, autorización por usuario, HTTPS, CSRF, auditoría y almacenamiento seguro de secretos.
 
@@ -189,7 +226,9 @@ RepoPilot/
 │       ├── services/
 │       ├── styles/
 │       └── utils/
-│           └── aiReadme.js
+│           ├── aiReadme.js
+│           ├── reviewPrompts.js
+│           └── userMessages.js
 ├── server/
 │   ├── src/
 │   │   ├── config/
@@ -198,7 +237,8 @@ RepoPilot/
 │   │   └── services/
 │   │       ├── aiErrorService.js
 │   │       ├── aiModelService.js
-│   │       └── aiReadmeService.js
+│   │       ├── aiReadmeService.js
+│   │       └── aiRepositoryReviewService.js
 │   └── test/
 ├── docs/
 │   └── GUIA_DEMOSTRACION.md
@@ -296,6 +336,7 @@ La fuente de verdad es [`server/src/routes/api.js`](server/src/routes/api.js).
 | POST | `/api/repositories/:owner/:repo/issues` | Crea un issue confirmado. | Sí |
 | GET | `/api/repositories/:owner/:repo/analysis` | Ejecuta análisis determinista. | No |
 | POST | `/api/repositories/:owner/:repo/ai/readme` | Genera asistencia IA estructurada. | No |
+| POST | `/api/repositories/:owner/:repo/ai/review` | Genera un Review profesional estructurado y de solo lectura. | No |
 | GET | `/api/repositories/:owner/:repo/templates` | Obtiene plantillas deterministas. | No |
 | POST | `/api/actions/preview` | Prepara una propuesta temporal y su diff. | No |
 | POST | `/api/actions/execute` | Ejecuta una propuesta confirmada y vigente. | Sí |
@@ -307,7 +348,9 @@ La fuente de verdad es [`server/src/routes/api.js`](server/src/routes/api.js).
 - los errores externos se normalizan sin reenviar objetos completos del proveedor;
 - Zod limita nombres, enums, tamaños, estados y modelos de IA;
 - el catálogo impide solicitar modelos arbitrarios;
-- el contexto IA filtra rutas y patrones sensibles;
+- los contextos IA excluyen archivos sensibles, redactan patrones confidenciales y aplican límites explícitos;
+- el Review profesional es de solo lectura, no ejecuta código recuperado y trata su contenido como información no confiable;
+- las respuestas de Gemini se reciben como JSON estructurado y se validan mediante Zod;
 - CORS, Helmet, loopback y la cabecera local reducen exposición accidental;
 - las vistas previas expiran y son de un solo uso;
 - las escrituras exigen confirmación y controles de concurrencia;
@@ -322,7 +365,7 @@ npm run build
 
 La suite cubre configuración de IA, ausencia de exposición de API keys, descubrimiento y filtrado de modelos por `generateContent`, Zod, rechazo de modelos arbitrarios, errores `401`, `403`, `429`, timeout y `503`, retry, fallback, filtrado de secretos, repositorios read-only y flujo seguro del README.
 
-También cubre el analizador determinista, permisos, creación avanzada, estados parciales, recuperación, reanudación, plantillas, exploración universal, validaciones HTTP y control de escrituras.
+También cubre el Review profesional, composición de prompts, archivos existentes y propuestos, criterios específicos, endpoints confirmados y ambiguos, prefijos de router, detección de pruebas triviales y fallbacks seguros de mensajes. Se mantienen pruebas para analizador determinista, permisos, creación avanzada, advertencias, estados parciales, recuperación, reanudación, plantillas, exploración universal, validaciones HTTP y control de escrituras.
 
 El workflow `CI` se ejecuta para `push` y `pull_request` sobre `main` y `develop`, instala dependencias con `npm ci`, ejecuta las pruebas y construye el frontend sin secretos.
 
@@ -330,8 +373,9 @@ El workflow `CI` se ejecuta para `push` y `pull_request` sobre `main` y `develop
 
 | Comprobación | Resultado observado |
 |---|---|
-| `npm test` | 65 tests, 65 pass, 0 fail. |
-| `npm run build` | Correcto; Vite transformó 46 módulos. |
+| `npm test` | 109 tests, 109 pass, 0 fail. |
+| `npm run build` | Correcto; Vite transformó 49 módulos. |
+| `npm audit` | 0 vulnerabilidades detectadas. |
 | Gemini `gemini-3.5-flash-lite` | Generación estructurada válida. |
 | Gemini `gemini-3.8-flash` | `503` temporal, fallback automático a `gemini-3.6-flash` y generación válida. |
 | Protección de secretos | PAT y API key ausentes de respuestas públicas y contexto del modelo. |
@@ -345,7 +389,9 @@ La guía paso a paso está en [docs/GUIA_DEMOSTRACION.md](docs/GUIA_DEMOSTRACION
 
 ## Alcance y limitaciones
 
-RepoPilot es una aplicación local de una sola persona, sin base de datos ni OAuth. Las propuestas de IA pueden contener errores y deben revisarse. El sistema no crea una licencia para este repositorio automáticamente: la distribución legal del proyecto sigue pendiente de decisión del propietario.
+RepoPilot es una aplicación local de una sola persona, sin base de datos ni OAuth. Las propuestas de IA pueden contener errores y deben revisarse. El análisis estático de endpoints es conservador y heurístico; rutas dinámicas, montajes entre archivos y respuestas complejas pueden requerir comprobación manual.
+
+La gestión avanzada de foco y cierre mediante teclado en modales, así como una infraestructura de pruebas automatizadas frontend, permanecen como mejoras futuras. El sistema no crea una licencia para este repositorio automáticamente: la distribución legal del proyecto sigue pendiente de decisión del propietario.
 
 ## Referencias oficiales
 
