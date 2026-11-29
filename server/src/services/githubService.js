@@ -1,5 +1,9 @@
 import { getOctokit } from '../config/github.js';
 
+export function hasRepositoryWritePermission(permissions) {
+  return Boolean(permissions?.push || permissions?.admin || permissions?.maintain);
+}
+
 export function mapRepository(repo) {
   return {
     id: repo.id,
@@ -18,13 +22,13 @@ export function mapRepository(repo) {
     pushedAt: repo.pushed_at,
     htmlUrl: repo.html_url,
     permissions: repo.permissions || null,
-    canWrite: Boolean(repo.permissions?.push || repo.permissions?.admin || repo.permissions?.maintain),
+    canWrite: hasRepositoryWritePermission(repo.permissions),
   };
 }
 
 export function repositoryCapabilities(repo) {
   const permissions = repo.permissions || {};
-  const canWrite = Boolean(permissions.push || permissions.admin || permissions.maintain);
+  const canWrite = hasRepositoryWritePermission(permissions);
   return {
     canRead: true,
     canWrite,
@@ -77,7 +81,7 @@ export async function listAllRepositories() {
 
 export async function assertRepositoryAccess(owner, repo, { write = false, octokit = getOctokit() } = {}) {
   const { data } = await octokit.rest.repos.get({ owner, repo });
-  if (write && !data.permissions?.push && !data.permissions?.admin) {
+  if (write && !hasRepositoryWritePermission(data.permissions)) {
     const error = new Error('El token no tiene permiso de escritura en este repositorio.');
     error.status = 403;
     error.code = 'WRITE_PERMISSION_REQUIRED';

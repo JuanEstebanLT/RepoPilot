@@ -11,12 +11,33 @@ import { Settings } from './pages/Settings.jsx';
 
 const validPages = new Set(['dashboard', 'repositories', 'explore', 'create', 'analyzer', 'issues', 'settings']);
 
+function pageFromHash(hash = window.location.hash) {
+  const requested = hash.replace(/^#/, '') || 'dashboard';
+  return validPages.has(requested) ? requested : 'dashboard';
+}
+
 export default function App() {
-  const initial = window.location.hash.slice(1) || 'dashboard';
-  const [page, setPage] = useState(validPages.has(initial) ? initial : 'dashboard');
+  const [page, setPage] = useState(() => pageFromHash());
   const [auth, setAuth] = useState(null); const [analysisRepo, setAnalysisRepo] = useState('');
   useEffect(() => { api.auth().then(setAuth).catch(() => setAuth({ connected: false })); }, []);
-  const navigate = (next) => { setPage(next); window.location.hash = next; window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  useEffect(() => {
+    const syncPage = () => {
+      const next = pageFromHash();
+      setPage(next);
+      const requested = window.location.hash.replace(/^#/, '');
+      if (requested && !validPages.has(requested)) window.history.replaceState(null, '', '#dashboard');
+    };
+    syncPage();
+    window.addEventListener('hashchange', syncPage);
+    return () => window.removeEventListener('hashchange', syncPage);
+  }, []);
+  const navigate = (next) => {
+    const target = validPages.has(next) ? next : 'dashboard';
+    const hash = `#${target}`;
+    if (window.location.hash === hash) setPage(target);
+    else window.location.hash = hash;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const analyze = (repo) => { setAnalysisRepo(repo); navigate('analyzer'); };
   const pages = {
     dashboard: <Dashboard onNavigate={navigate}/>, repositories: <Repositories onAnalyze={analyze}/>,
