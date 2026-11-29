@@ -2,7 +2,7 @@
 
 Este archivo registra cambios relevantes de RepoPilot. La estructura sigue los principios de Keep a Changelog y el proyecto usa Semantic Versioning.
 
-## [1.1.0] - Unreleased
+## [1.1.0] - 2026-11-29
 
 ### Added
 
@@ -11,6 +11,10 @@ Este archivo registra cambios relevantes de RepoPilot. La estructura sigue los p
 - Reintentos acotados y fallback automático para respuestas `503 UNAVAILABLE`.
 - Salida IA estructurada y validada con Zod, con evaluación, evidencia, borrador editable y metadatos del modelo usado.
 - Integración segura del borrador generado con el flujo existente de preview, diff, confirmación y escritura mediante Octokit.
+- Review profesional de repositorios con Gemini en modo read-only, con score, fortalezas, hallazgos, prioridades y plan de mejora.
+- Generación de prompts individuales y maestros para implementar recomendaciones con otras herramientas de IA.
+- Clasificación explícita de archivos existentes y propuestos dentro de las recomendaciones del review.
+- Advertencias de creación cuando GitHub acepta una configuración pero no la aplica finalmente.
 - Workflow de integración continua para pruebas y build en `main` y `develop`.
 
 ### Changed
@@ -19,6 +23,12 @@ Este archivo registra cambios relevantes de RepoPilot. La estructura sigue los p
 - Versiones de los paquetes raíz, cliente y servidor preparadas como `1.1.0`.
 - README y guía de demostración reescritos para reflejar la arquitectura y funciones actuales.
 - Requisitos de Node.js alineados con las dependencias actuales del proyecto.
+- Flujo de creación estabilizado con polling continuo, actualización manual, estados de progreso y recuperación segura.
+- Vista previa del creador mejorada con nombres legibles, chips, microcopy y jerarquía visual más clara.
+- Navegación por hash corregida para Back/Forward y rutas inválidas.
+- Permisos de escritura normalizados para repositorios con `push`, `admin` o `maintain`.
+- Interfaz responsive reforzada para escritorio, tablet y móvil.
+- Configuración de GitHub verificada después de aplicarse para evitar falsos positivos en el resultado final.
 
 ### Security
 
@@ -27,6 +37,8 @@ Este archivo registra cambios relevantes de RepoPilot. La estructura sigue los p
 - Filtrado de rutas y patrones sensibles antes de construir contexto para Gemini.
 - Límites estrictos de archivos y caracteres enviados al proveedor IA.
 - Fallback restringido a errores recuperables; autenticación, permisos, cuota y validación no prueban modelos alternativos.
+- Review profesional estrictamente read-only y sin operaciones de escritura sobre GitHub.
+- Los prompts generados mantienen redacción de secretos y no incluyen credenciales.
 - Las pruebas automatizadas usan mocks y no requieren credenciales ni llamadas reales a Gemini.
 
 ## [1.0.0]
@@ -49,5 +61,5 @@ Este archivo registra cambios relevantes de RepoPilot. La estructura sigue los p
 - GitHub PAT almacenado exclusivamente en el backend.
 - Escrituras protegidas mediante vista previa, confirmación y comprobación del estado vigente.
 
-[1.1.0]: https://github.com/JuanEstebanLT/RepoPilot/compare/v1.0.0...HEAD
+[1.1.0]: https://github.com/JuanEstebanLT/RepoPilot/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/JuanEstebanLT/RepoPilot/tree/v1.0.0
